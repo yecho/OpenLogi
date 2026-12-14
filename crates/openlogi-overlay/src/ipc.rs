@@ -19,7 +19,7 @@ use openlogi_core::binding::ActionRingSlot;
 use openlogi_ipc::client::{self, ConnectError, Observer, Stamped};
 use openlogi_ipc::{
     ActionRingInvocation, AgentClient, BacklightObservation, ClientKind, LockKeyObservation,
-    NoticeObservation, RingObservation,
+    NoticeObservation, RingObservation, SpotlightObservation,
 };
 use succession::Standing;
 use tarpc::context;
@@ -63,6 +63,8 @@ pub(crate) struct Handle {
     /// The lock-key change the agent says should be showing, each time that
     /// changes. `None` is no indicator, which is also how one ends.
     pub(crate) lock_keys: mpsc::UnboundedReceiver<LockKeyObservation>,
+    /// The spotlight (circular highlight) state, each time it changes.
+    pub(crate) spotlights: mpsc::UnboundedReceiver<SpotlightObservation>,
     /// Where the view reports hover, activation, and cancellation.
     pub(crate) commands: mpsc::UnboundedSender<OverlayCommand>,
 }
@@ -74,6 +76,7 @@ pub(crate) fn spawn() -> Handle {
     let (backlight_tx, backlights) = mpsc::unbounded_channel();
     let (notice_tx, notices) = mpsc::unbounded_channel();
     let (lock_key_tx, lock_keys) = mpsc::unbounded_channel();
+    let (spotlight_tx, spotlights) = mpsc::unbounded_channel();
     let (commands, mut command_rx) = mpsc::unbounded_channel();
     let started = openlogi_core::worker::spawn("openlogi-overlay-ipc", move |runtime| {
         runtime.block_on(async {
@@ -90,6 +93,9 @@ pub(crate) fn spawn() -> Handle {
                 observe(connect, LOCK_KEYS, |observed| lock_key_tx
                     .send(observed)
                     .is_ok()),
+                observe(connect, SPOTLIGHT, |observed| spotlight_tx
+                    .send(observed)
+                    .is_ok()),
                 send_commands(&mut command_rx)
             );
         });
@@ -102,6 +108,7 @@ pub(crate) fn spawn() -> Handle {
         backlights,
         notices,
         lock_keys,
+        spotlights,
         commands,
     }
 }
@@ -148,6 +155,13 @@ const LOCK_KEYS: Cell<LockKeyObservation> = Cell {
     lost: Some(no_lock_key),
 };
 
+/// The circular spotlight, which the agent hides when the user toggles it off.
+const SPOTLIGHT: Cell<SpotlightObservation> = Cell {
+    open: Observer::spotlight,
+    what: "spotlight",
+    lost: Some(no_spotlight),
+};
+
 /// The observation that closes the indicator when the agent that was driving
 /// it is gone. The generation is meaningless to the window, which only reads
 /// `visible`.
@@ -177,6 +191,17 @@ const fn no_lock_key() -> LockKeyObservation {
         generation: 0,
         shown: None,
         language: None,
+    }
+}
+
+/// The observation that closes the spotlight of an agent that is gone. The
+/// window reads only `visible` and the two params.
+const fn no_spotlight() -> SpotlightObservation {
+    SpotlightObservation {
+        generation: 0,
+        visible: false,
+        radius_px: 0,
+        dim_strength: 0.0,
     }
 }
 

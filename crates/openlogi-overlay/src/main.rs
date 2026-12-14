@@ -23,6 +23,7 @@ mod notice;
 mod platform;
 mod ring;
 mod session;
+mod spotlight;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -59,6 +60,7 @@ fn main() -> Result<()> {
         mut backlights,
         mut notices,
         mut lock_keys,
+        mut spotlights,
         commands,
     } = ipc::spawn();
 
@@ -219,6 +221,18 @@ fn main() -> Result<()> {
                         debug!(success = opened.is_ok(), "backlight window opened");
                     }
                 });
+            }
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            while let Some(observed) = spotlights.recv().await {
+                debug!(
+                    visible = observed.visible,
+                    radius_px = observed.radius_px,
+                    dim_strength = observed.dim_strength,
+                    "spotlight observation received"
+                );
+                cx.update(|cx| spotlight::present(cx, observed));
             }
         })
         .detach();
