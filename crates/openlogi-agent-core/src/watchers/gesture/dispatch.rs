@@ -150,12 +150,12 @@ impl InputDispatcher {
         self.wheels.cancel_session(session);
         self.held_presses.cancel_session(session);
         self.shift_held.0.remove(session);
-        // Clear any spotlight freeze armed by this session's G-button hold.
-        // A lost button-up (device disconnect mid-hold) must not leave the
-        // pointer frozen machine-wide.
+        // A session that vanishes mid-hold (device disconnect) never reports
+        // its button-up: retire any spotlight claim it still holds so the
+        // controller's editing state does not leak into the next session.
         if self.spotlight_triggers.iter().any(|(s, _)| s == session) {
             self.spotlight_triggers.retain(|(s, _)| s != session);
-            self.outputs.spotlight_freeze.set(false);
+            self.outputs.spotlight.release();
         }
         self.publish_shift(session);
     }
@@ -382,12 +382,6 @@ impl InputDispatcher {
         debug!(key = session.device_key(), %button, "spotlight trigger pressed");
         self.outputs.spotlight.press();
         self.spotlight_triggers.insert((session.clone(), button));
-        // Arm the pointer freeze for spy-captured G buttons (no raw-XY).
-        // HID++ gesture sources already deliver RawMotion and must not
-        // double-adjust.
-        if !button.is_hidpp_gesture_source() {
-            self.outputs.spotlight_freeze.set(true);
-        }
         true
     }
 
@@ -398,10 +392,6 @@ impl InputDispatcher {
             return false;
         }
         debug!(key = session.device_key(), %button, "spotlight trigger released");
-        // Disarm the pointer freeze if it was armed for this button.
-        if !button.is_hidpp_gesture_source() {
-            self.outputs.spotlight_freeze.set(false);
-        }
         // The controller queues an adjusted session's values on its commit
         // channel; the lifecycle loop persists them off this thread.
         self.outputs.spotlight.release();

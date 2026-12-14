@@ -493,11 +493,7 @@ fn translate_event(wparam: WPARAM, data: MSLLHOOKSTRUCT) -> Option<MouseEvent> {
         }),
         WM_MOUSEMOVE => {
             let (delta_x, delta_y) = motion_delta(previous?, data.pt)?;
-            Some(MouseEvent::Moved {
-                delta_x,
-                delta_y,
-                device: None,
-            })
+            Some(MouseEvent::Moved { delta_x, delta_y })
         }
         _ => None,
     }
@@ -666,8 +662,7 @@ mod tests {
             translate_event(WM_MOUSEMOVE as WPARAM, at(560, 395)),
             Some(MouseEvent::Moved {
                 delta_x: 60,
-                delta_y: -5,
-                device: None
+                delta_y: -5
             })
         ));
         assert!(

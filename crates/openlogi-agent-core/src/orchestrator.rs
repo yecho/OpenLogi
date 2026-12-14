@@ -54,7 +54,7 @@ use crate::notices::LowBatteryWatch;
 use crate::observable::ObservableState;
 use crate::pointer_speed::{AppWrite, ReloadChange, SavedSpeed, SpeedMouse, SpeedWrite};
 use crate::receiver_access::ReceiverAccess;
-use crate::runtime::hook::{HookMaps, SharedHookMaps, SpotlightFreeze};
+use crate::runtime::hook::{HookMaps, SharedHookMaps};
 use crate::runtime::scroll::ScrollPreferences;
 use crate::runtime::{PageTurn, PointerSelection};
 use crate::watchers::host_switch::{HostSwitchLink, HostSwitchLinks};
@@ -134,9 +134,6 @@ pub struct SharedHandles {
     /// rebuild publishes both atomically (see [`HookMaps`]). Also read by the
     /// gesture watcher for thumb-wheel input and DPI-button actions/gestures.
     pub hook_maps: SharedHookMaps,
-    /// Whether a spotlight hold owns the pointer. Kept outside `hook_maps` so
-    /// the tap callback reads it without taking that lock on every move.
-    pub spotlight_freeze: SpotlightFreeze,
     /// Function-key remapper bindings (keycode+modifiers → action). Not
     /// per-app-profile in M1 (spec non-goal), so a single shared map.
     pub keyboard_bindings: crate::runtime::hook::SharedKeyboardBindings,
@@ -724,7 +721,6 @@ impl Orchestrator {
             channel_pool: hardware.channel_pool(),
             hardware,
             hook_maps: Arc::new(RwLock::new(HookMaps::default())),
-            spotlight_freeze: SpotlightFreeze::new(),
             keyboard_bindings: Arc::new(RwLock::new(config.keyboard.bindings.clone())),
             scroll_preferences: Arc::new(ScrollPreferences::new(
                 config.app_settings.smooth_scroll,
