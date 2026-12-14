@@ -65,6 +65,18 @@ pub enum CapturedInput {
     /// tagged with the source control so dispatch resolves it against that
     /// button's own direction map.
     Gesture(ButtonId, GestureDirection),
+    /// A single raw-XY travel sample from a held gesture source, emitted
+    /// *in addition to* any committed `Gesture`. Continuous-adjustment
+    /// consumers (spotlight) read this; direction-mapped consumers read
+    /// `Gesture`. The device layer attributes it to `button`; it knows no host.
+    RawMotion {
+        /// The held gesture source this motion belongs to.
+        button: ButtonId,
+        /// Horizontal delta (`+` = right, in the device's raw units).
+        dx: i16,
+        /// Vertical delta (`+` = down, in the device's raw units).
+        dy: i16,
+    },
     /// A diverted button's physical down edge.
     ButtonDown(ButtonId),
     /// Thumb-wheel rotation to re-synthesise on the configured scroll axis.
