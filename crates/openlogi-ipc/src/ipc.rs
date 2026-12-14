@@ -179,7 +179,9 @@ pub use succession::Identity;
 ///      appended after those — pairing another computer for Flow.
 /// v45: `Agent::action_ring_unhover` appended — the ring's held trigger
 ///      chooses on release, so the overlay reports the pointer leaving every
-///      slot as well as entering one.
+///      slot as well as entering one. `Agent::observe_spotlight` and
+///      `SpotlightObservation` appended — the circular screen highlight
+///      (spotlight) state for the overlay to render.
 pub const PROTOCOL_VERSION: u32 = 45;
 
 /// Environment variable through which the agent hands a supervised helper the
@@ -821,6 +823,26 @@ pub struct BacklightObservation {
     pub visible: bool,
 }
 
+/// The spotlight (circular highlight / dim the rest) state for the overlay to
+/// render.
+///
+/// Bumped only when `visible`, `radius_px`, or `dim_strength` actually changes
+/// — never per cursor move (the overlay follows the cursor locally; see the
+/// overlay's `spotlight.rs`). The agent answers *"the params are radius R, dim
+/// D, visible V"*; the overlay answers *"and I'll place the circle at the live
+/// cursor myself."*
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpotlightObservation {
+    /// Generation of this observation on the spotlight channel.
+    pub generation: Generation,
+    /// Whether the spotlight is visible.
+    pub visible: bool,
+    /// Clear-circle radius in pixels (clamped by `RadiusPx`).
+    pub radius_px: u32,
+    /// Dim opacity 0.0..=1.0 (clamped by `DimStrength`).
+    pub dim_strength: f32,
+}
+
 /// The transient lock-key indicator: the lock key a keyboard just turned on
 /// or off, or none once the indicator's time is up.
 ///
@@ -1219,4 +1241,9 @@ pub trait Agent {
     /// held trigger cancels instead of choosing the slot last reported by
     /// [`Agent::action_ring_hover`].
     async fn action_ring_unhover(session_id: u64) -> Result<(), ActionRingCommandError>;
+
+    /// Long-poll the spotlight state. Answers as soon as it differs from
+    /// generation `since`, or with the unchanged state after [`OBSERVE_HOLD`].
+    /// Pass `0` to read the current state at once.
+    async fn observe_spotlight(since: Generation) -> SpotlightObservation;
 }

@@ -62,7 +62,7 @@ use openlogi_ipc::{
     LockKeyObservation, MonitorEvent, Notice, NoticeKind, NoticeObservation, Observation,
     ObservedLight, PROTOCOL_VERSION, PairingCommandError, PairingFailure, PairingPhase,
     PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict, SecureInput,
-    VirtualKeyboardStatus,
+    SpotlightObservation, VirtualKeyboardStatus,
 };
 use succession::{Compat, Run};
 
@@ -554,10 +554,21 @@ fn action_ring_types() {
         },
         "07030801",
     );
+    assert_wire(
+        &SpotlightObservation {
+            generation: 7,
+            visible: true,
+            radius_px: 200,
+            dim_strength: 0.75,
+        },
+        "0701c80000403f",
+    );
     assert_wire(&ActionRingCommandError::SessionNotFound, "00");
     assert_wire(&ActionRingCommandError::SlotEmpty, "01");
     // Appended after the Flow pairing methods.
     assert_wire(&AgentRequest::ActionRingUnhover { session_id: 7 }, "3907");
+    // Appended after action_ring_unhover: the spotlight observation channel.
+    assert_wire(&AgentRequest::ObserveSpotlight { since: 7 }, "3a07");
     assert_wire(&HidppOperation::WriteFnLock, "0c");
     assert_wire(&HidppOperation::PlayHaptic, "0e");
     assert_wire(&HidppOperation::ReadFnLock, "0f");
