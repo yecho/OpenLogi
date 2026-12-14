@@ -462,6 +462,46 @@ fn a_selected_gesture_can_render_in_the_binding_inspector(cx: &mut TestAppContex
     cx.run_until_parked();
 }
 
+/// A G button bound to `ToggleSpotlight` renders the capture-path note under
+/// its action card; a G button on any other action does not.
+#[gpui::test]
+fn a_g_button_bound_to_spotlight_renders_the_capture_path_note(cx: &mut TestAppContext) {
+    let _locale = LOCALE_LOCK.lock().unwrap();
+    rust_i18n::set_locale("en");
+    // The MX fixture gives G buttons a real render path and keeps the config
+    // under a stable per-device key.
+    let (view, cx) = wheel_hold_view(cx, false, Config::ephemeral(), ButtonId::G7);
+
+    // G7 is spy-captured (not an HID++ gesture source), so it must draw the
+    // freeze-path note.
+    cx.update(|_, cx| {
+        AppState::apply(cx, |state| {
+            state.commit_binding(ButtonId::G7, Action::ToggleSpotlight)
+        })
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("inspector-spotlight-note").is_some(),
+        "a G button carrying ToggleSpotlight must explain the freeze capture path"
+    );
+
+    // The same button on any other action carries no spotlight note.
+    cx.update(|_, cx| {
+        AppState::apply(cx, |state| {
+            state.commit_binding(ButtonId::G7, Action::DpiShift)
+        })
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("inspector-spotlight-note").is_none(),
+        "a G button not carrying the spotlight must not draw the note"
+    );
+
+    drop(view);
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn selecting_another_control_closes_the_action_picker(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);

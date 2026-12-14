@@ -229,6 +229,27 @@ fn button_inspector(
             pal,
         ))
         .child(current_action_card(&action, picker, pal))
+        .when(
+            button.supports_spotlight() && action == Action::ToggleSpotlight,
+            |panel| {
+                // The two capture paths adjust differently: a raw-XY source's
+                // own HID++ motion drives the spotlight, while a spy-captured
+                // G button has no motion at all, so the agent freezes the
+                // pointer and reads the OS hook instead.
+                let note = if button.is_hidpp_gesture_source() {
+                    tr!("actions.gesture_spotlight_raw_note")
+                } else {
+                    tr!("actions.gesture_spotlight_cursor_note")
+                };
+                panel.child(
+                    div()
+                        .debug_selector(|| "inspector-spotlight-note".into())
+                        .text_caption()
+                        .text_color(pal.text_muted)
+                        .child(note),
+                )
+            },
+        )
         .children(wheel_hold_section(
             button,
             data,
@@ -1101,5 +1122,67 @@ mod tests {
             button_status(ButtonId::Back, &action, &data, false),
             tr!("profiles.customized")
         );
+    }
+
+    /// The spotlight note belongs to exactly the two button families that can
+    /// carry the action, and only while that action is the bound one: a G
+    /// button left on its stock DPI function must not explain a spotlight the
+    /// user never configured.
+    #[test]
+    fn the_spotlight_note_follows_the_action_on_eligible_buttons_only() {
+        // The eligibility half is asserted per button family here; the render
+        // half lives in `view::tests`, where the inspector is actually drawn.
+        for button in ButtonId::G_BUTTONS {
+            assert!(
+                button.supports_spotlight(),
+                "{button:?} is spotlight-eligible"
+            );
+        }
+        for button in [ButtonId::DpiToggle, ButtonId::GestureButton] {
+            assert!(
+                button.supports_spotlight(),
+                "{button:?} is spotlight-eligible"
+            );
+        }
+        for button in [ButtonId::Back, ButtonId::Forward, ButtonId::LeftClick] {
+            assert!(
+                !button.supports_spotlight(),
+                "{button:?} cannot carry the spotlight"
+            );
+        }
+    }
+
+    /// The two spotlight notes differ in what they promise: a raw-XY source
+    /// keeps the pointer moving, while a spy-captured G button freezes it.
+    /// Showing the wrong one tells the user to do something the device cannot.
+    #[test]
+    fn the_spotlight_note_names_the_capture_path_it_describes() {
+        let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+
+        let note_for = |button: ButtonId| {
+            if button.is_hidpp_gesture_source() {
+                tr!("actions.gesture_spotlight_raw_note")
+            } else {
+                tr!("actions.gesture_spotlight_cursor_note")
+            }
+        };
+
+        assert_ne!(
+            note_for(ButtonId::DpiToggle),
+            note_for(ButtonId::G7),
+            "the raw-XY and freeze paths must not share one note"
+        );
+        for button in ButtonId::G_BUTTONS {
+            assert!(
+                note_for(button).contains("freezes"),
+                "{button:?} is spy-captured, so its note promises a frozen pointer"
+            );
+        }
+        for button in [ButtonId::DpiToggle, ButtonId::GestureButton] {
+            assert!(
+                !note_for(button).contains("freezes"),
+                "{button:?} delivers raw XY, so its note must not promise a freeze"
+            );
+        }
     }
 }
