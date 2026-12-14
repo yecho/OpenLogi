@@ -913,3 +913,67 @@ fn depot_without_any_render_still_misses() {
             .is_none()
     );
 }
+
+/// The white G502 X LIGHTSPEED (ext 1) must resolve its side view from the
+/// depot-name-keyed manifest variant. The depot's manifest keys `g502x_lightspeed`
+/// and `g502x_lightspeed_ext1` by *depot name*, not by pid, so a pid-only
+/// candidate lookup missed the ext-1 variant and silently fell back to the
+/// black `side.png`. `resolve_side_view` must use the same
+/// `candidate_manifest_bases` path as every other manifest lookup.
+#[test]
+fn side_view_resolves_depot_name_keyed_variant() {
+    let root = tempfile::tempdir().expect("create temp dir");
+    let depot = "g502x_lightspeed";
+    let dir = root.path().join(depot);
+    std::fs::create_dir_all(&dir).expect("create depot dir");
+
+    // Depot manifest keyed by depot name (no pid bases).
+    std::fs::write(
+        dir.join("manifest.json"),
+        r#"{"devices":[
+            {"modelId":"g502x_lightspeed","resources":[
+                {"key":"device_side","src":"side.png"}
+            ]},
+            {"modelId":"g502x_lightspeed_ext1","resources":[
+                {"key":"device_side","src":"side_white.png"}
+            ]}
+        ]}"#,
+    )
+    .expect("write manifest");
+
+    // Hotspot metadata with a device_side assignment so the side view is active.
+    std::fs::write(
+        dir.join("core_metadata.json"),
+        r#"{"images":[
+            {"key":"device_side","origin":{"width":200,"height":120},
+             "assignments":[{"slotName":"SLOT_NAME_SIDE","marker":{"x":50,"y":50},"label":{"x":0,"y":0}}]}
+        ]}"#,
+    )
+    .expect("write metadata");
+
+    // Black and white side renders + a front render for the main view.
+    std::fs::write(dir.join("side.png"), png_header(180, 100)).expect("write side.png");
+    std::fs::write(dir.join("side_white.png"), png_header(190, 110)).expect("write side_white.png");
+    std::fs::write(dir.join("front.png"), png_header(200, 120)).expect("write front.png");
+
+    let entry = DeviceEntry {
+        model_id: "c098".to_string(),
+        model_ids: vec!["c098".into(), "409f".into()],
+        display_name: "G502 X LIGHTSPEED".to_string(),
+        kind: "mouse".to_string(),
+        asset_path: format!("assets/{depot}/"),
+        files: Vec::new(),
+    };
+    let resolver = resolver_over(&[root.path()], Some(index_of(depot, entry.clone())));
+
+    let asset = resolver
+        .load_files(depot, &entry, 1)
+        .expect("g502x depot should resolve");
+    let side = asset.side_view.expect("side view present");
+    assert_eq!(
+        side.image_path.file_name().expect("side has a file name"),
+        "side_white.png",
+        "ext-1 device must resolve the depot-name-keyed white side render"
+    );
+    assert_eq!((side.png_width, side.png_height), (190, 110));
+}
