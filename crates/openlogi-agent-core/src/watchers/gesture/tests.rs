@@ -1038,3 +1038,68 @@ async fn a_pointer_only_plan_refresh_keeps_a_held_gesture() {
     scroll.shutdown();
     actions.shutdown();
 }
+
+/// A plain single binding on a gesture source (e.g. the DPI button outside
+/// gesture mode) must still claim the press edge: the shared button runtime
+/// would otherwise fire it as `Effect::AgentSide`, which no action handler
+/// consumes — the trigger would be silently dead.
+#[tokio::test]
+async fn a_plain_single_spotlight_binding_claims_the_press_edge() {
+    use crate::runtime::scroll::{ScrollPreferences, ScrollRuntime};
+
+    let (_signal, device_io) = openlogi_hid::device_io_channel();
+    let (ring, _ring_rx) = mpsc::unbounded_channel();
+    let device_access = DeviceAccess {
+        channel: CaptureChannelSlot::default(),
+        registry: openlogi_hid::ChannelRegistry::default(),
+        receiver_access: ReceiverAccess::default(),
+        device_io,
+        transport_turns: crate::hardware::TransportTurns::default(),
+    };
+    let mut actions =
+        crate::runtime::ActionRuntime::new(Arc::default(), Arc::default(), device_access, ring)
+            .unwrap();
+    let mut scroll = ScrollRuntime::spawn(Arc::new(ScrollPreferences::new(
+        false,
+        VerticalScrollSensitivity::default(),
+    )))
+    .unwrap();
+    let spotlight = crate::spotlight::SpotlightController::default();
+    let mut dispatcher = InputDispatcher::new(GestureOutputs::new(
+        actions.dispatcher(),
+        scroll.input(),
+        Arc::default(),
+        spotlight.clone(),
+    ));
+
+    let mut single = plan();
+    single.dispatch.bindings.insert(
+        ButtonId::DpiToggle,
+        Binding::Single(Action::ToggleSpotlight),
+    );
+    let session = live_session_from_plan(7, single);
+    let id = session.id().clone();
+
+    dispatcher.dispatch(
+        &id,
+        session.dispatch(),
+        CapturedInput::ButtonDown(ButtonId::DpiToggle),
+    );
+    assert!(
+        dispatcher.claims_spotlight_trigger(&id, ButtonId::DpiToggle),
+        "the press edge must be claimed even without a gesture map"
+    );
+
+    dispatcher.dispatch(
+        &id,
+        session.dispatch(),
+        CapturedInput::ButtonUp(ButtonId::DpiToggle),
+    );
+    assert!(
+        !dispatcher.claims_spotlight_trigger(&id, ButtonId::DpiToggle),
+        "the release must retire the claim"
+    );
+
+    scroll.shutdown();
+    actions.shutdown();
+}
