@@ -1329,7 +1329,7 @@ impl Orchestrator {
             plan.dispatch.invert_wheel = wheel_inverted(&self.config, dev);
             plan.target.spec.divert_main_wheel =
                 main_wheel_divert(&self.config, dev, self.os_mouse_hook_available);
-            let mut plan = plan.with_onboard(&self.config, layout);
+            let mut plan = plan.with_onboard(&self.config, layout, app);
             if let Some(keyboard) = keyboards
                 .iter()
                 .find(|keyboard| keyboard.route == plan.target.route)
