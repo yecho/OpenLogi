@@ -100,15 +100,28 @@ pub struct DeviceCapturePlan {
 
 impl DeviceCapturePlan {
     #[must_use]
-    pub fn with_onboard(mut self, config: &Config, layout: Option<&GamingLayout>) -> Self {
+    pub fn with_onboard(
+        mut self,
+        config: &Config,
+        layout: Option<&GamingLayout>,
+        app: Option<&str>,
+    ) -> Self {
         let key = &self.dispatch.config_key;
         let shift = config.uses_gshift(key);
         // Spy reports carry no motion, so gesture buttons stay with the OS hook.
-        let gestures = config.stored_bindings(key);
+        let gestures = config.effective_bindings(key, app);
         let keeps_gestures =
             |button: ButtonId| matches!(gestures.get(&button), Some(Binding::Gesture(_)));
         let may_capture = |button: ButtonId| {
             config.app_settings.capture_mouse_events || !button.is_os_hook_button()
+        };
+        // Buttons bound to their default action are not captured: the native
+        // HID report passes through unchanged, avoiding synthetic-event
+        // incompatibilities with games that filter CGEvent-posted clicks.
+        let uses_default = |button: ButtonId| {
+            gestures
+                .get(&button)
+                .is_some_and(|binding| matches!(binding, Binding::Single(action) if *action == default_binding(button)))
         };
         self.target.spec.onboard = match config.effective_onboard_memory(key, layout) {
             None => None,
@@ -123,6 +136,7 @@ impl DeviceCapturePlan {
                                 || (shift
                                     && may_capture(button)
                                     && !keeps_gestures(button)
+                                    && !uses_default(button)
                                     && layout.remappable().any(|b| b == button))
                                 || diverted.iter().any(|&(_, b)| b == button);
                             let route = if captured {
@@ -544,7 +558,7 @@ mod tests {
             0,
             true,
         )
-        .with_onboard(config, Some(layout))
+        .with_onboard(config, Some(layout), None)
     }
 
     /// Whether `plan` diverts `button` at all. The plan filters the divert
@@ -671,7 +685,7 @@ mod tests {
             Some(OnboardTarget::Profile(ProfileIndex::new(5).unwrap()))
         );
         cfg.set_onboard_memory("g502", Some(OnboardMemory::Off));
-        let plan = plan_for_device(&cfg, "g502", route(), None, 0, true).with_onboard(&cfg, None);
+        let plan = plan_for_device(&cfg, "g502", route(), None, 0, true).with_onboard(&cfg, None, None);
         assert_eq!(plan.target.spec.onboard, None);
     }
 
