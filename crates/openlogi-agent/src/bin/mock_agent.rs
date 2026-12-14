@@ -78,7 +78,7 @@ use openlogi_ipc::{
     FlowPairingCommandError, ForegroundApps, FoundDevice, Generation, Identity, InventoryHealth,
     LockKeyChange, LockKeyObservation, MonitorEvent, NoticeKind, NoticeObservation, OBSERVE_HOLD,
     Observation, PROTOCOL_VERSION, PairingCommandError, PairingFailure, PairingPhase,
-    PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict,
+    PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict, SpotlightObservation,
 };
 use succession::Compat;
 use tarpc::context::Context;
@@ -1601,6 +1601,18 @@ impl Agent for MockAgent {
         _session_id: u64,
     ) -> Result<(), ActionRingCommandError> {
         Err(ActionRingCommandError::SessionNotFound)
+    }
+
+    async fn observe_spotlight(self, _: Context, _since: Generation) -> SpotlightObservation {
+        // The mock scripts no spotlight, so it only ever reports "not visible".
+        // Held for the window so an overlay polling it doesn't spin.
+        tokio::time::sleep(OBSERVE_HOLD).await;
+        SpotlightObservation {
+            generation: 1,
+            visible: false,
+            radius_px: 200,
+            dim_strength: 0.75,
+        }
     }
 }
 
