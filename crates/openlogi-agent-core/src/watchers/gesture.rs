@@ -52,6 +52,7 @@ use crate::receiver_access::{ReceiverAccess, ReceiverRequestState, SessionReceiv
 use crate::runtime::hook::SharedHookMaps;
 use crate::runtime::scroll::ScrollInputHandle;
 use crate::runtime::{ActionDispatcher, HidppSessionId};
+use crate::spotlight::SpotlightController;
 
 /// Output capabilities shared by every HID++ gesture capture session.
 #[derive(Clone)]
@@ -59,6 +60,7 @@ pub struct GestureOutputs {
     actions: ActionDispatcher,
     scroll: ScrollInputHandle,
     hook_maps: SharedHookMaps,
+    spotlight: SpotlightController,
 }
 
 impl GestureOutputs {
@@ -68,11 +70,13 @@ impl GestureOutputs {
         actions: ActionDispatcher,
         scroll: ScrollInputHandle,
         hook_maps: SharedHookMaps,
+        spotlight: SpotlightController,
     ) -> Self {
         Self {
             actions,
             scroll,
             hook_maps,
+            spotlight,
         }
     }
 
