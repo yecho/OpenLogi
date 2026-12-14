@@ -124,6 +124,7 @@ impl AgentServer {
                 #[cfg(target_os = "macos")]
                 let show_in_menu_bar = config.app_settings.show_in_menu_bar;
                 let language = config.app_settings.language.clone();
+                let spotlight_config = config.spotlight.clone();
                 match saved {
                     None => self.orchestrator.lock().await.reload_config(config),
                     Some(saved) => self
@@ -131,7 +132,10 @@ impl AgentServer {
                         .lock()
                         .await
                         .reload_saved_config(config, revision, saved),
-                }
+                };
+                // Adopt the spotlight config so the next session seeds from it,
+                // and update any live session's appearance parameters.
+                self.spotlight.adopt_config(spotlight_config);
                 self.dispatcher.cancel_all_buttons();
                 // The GUI's launch-at-login toggle reaches us through this
                 // reload, so re-reconcile the autostart from the new config.
