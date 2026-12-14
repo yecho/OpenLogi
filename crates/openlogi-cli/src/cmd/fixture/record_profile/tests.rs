@@ -24,6 +24,7 @@ use openlogi_ipc::{
     FlowStatus, ForegroundApps, Generation, Identity, InventoryHealth, LockKeyObservation,
     MonitorEvent, NoticeObservation, Observation, PROTOCOL_VERSION, PairingCommandError,
     PairingFailure, PairingPhase, PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict,
+    SpotlightObservation,
 };
 use tarpc::client::RpcError;
 use tarpc::context::Context as TarpcContext;
@@ -547,6 +548,10 @@ impl Agent for TestAgent {
         _desired: DisableKeysMask,
     ) -> Result<DisableKeysState, WriteError> {
         unreachable!("profile capture must never write Disable Keys")
+    }
+
+    async fn observe_spotlight(self, _: TarpcContext, _since: Generation) -> SpotlightObservation {
+        unreachable!("profile capture must not inspect the spotlight state")
     }
 }
 
