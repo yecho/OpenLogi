@@ -234,6 +234,11 @@ pub enum Action {
     /// Move the pressing keypad to its next binding page, wrapping from the
     /// last page to page 1. Appended — variant order is wire format.
     NextKeypadPage,
+    /// Toggle the circular screen spotlight: a circle follows the cursor on
+    /// its current display while the rest of that display is dimmed, as
+    /// Logi Options+' circle highlight does. The agent owns the session; the
+    /// overlay renders it. Appended — variant order is wire format.
+    ToggleSpotlight,
 }
 
 /// Which of a held chord's keys stay down for the lifetime of the press.
@@ -335,6 +340,7 @@ macro_rules! for_each_unit_action {
             ShowActionsRing "Actions Ring" "action_ring.actions_ring" System Grid,
             PreviousKeypadPage "Previous Keypad Page" "actions.previous_keypad_page" System PreviousTab,
             NextKeypadPage "Next Keypad Page" "actions.next_keypad_page" System NextTab,
+            ToggleSpotlight "Toggle Spotlight" "actions.toggle_spotlight" System Monitor,
             // Media
             PlayPause "Play / Pause" "actions.play_pause" Media Play,
             NextTrack "Next Track" "actions.next_track" Media NextTrack,
