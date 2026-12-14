@@ -11,8 +11,10 @@ const RADIUS_MAX: u32 = 2000;
 /// Default clear-circle radius in pixels.
 const RADIUS_DEFAULT: u32 = 200;
 
-/// Dim-strength multiplier (0.0 = no dim, 1.0 = opaque black).
-const DIM_STRENGTH_MIN: f32 = 0.0;
+/// Dim-strength multiplier (0.0 = no dim, 1.0 = opaque black). The floor is
+/// non-zero on purpose: at zero dim the spotlight is invisible and the user
+/// cannot tell whether the feature (or edit mode) is still on.
+const DIM_STRENGTH_MIN: f32 = 0.25;
 const DIM_STRENGTH_MAX: f32 = 1.0;
 const DIM_STRENGTH_DEFAULT: f32 = 0.75;
 
@@ -91,7 +93,8 @@ impl Default for RadiusPx {
 pub struct DimStrength(f32);
 
 impl DimStrength {
-    /// Lowest selectable strength (no dim).
+    /// Lowest selectable strength. Non-zero, so a visible spotlight is never
+    /// mistaken for a disabled one (see `DIM_STRENGTH_MIN`).
     pub const MIN: Self = match Self::try_new(DIM_STRENGTH_MIN) {
         Ok(value) => value,
         Err(_) => panic!("valid minimum dim strength"),
@@ -135,7 +138,8 @@ impl Default for DimStrength {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpotlightConfig {
-    /// How dark the non-spotlit area is. 0.0 = no dim, 1.0 = opaque black.
+    /// How dark the non-spotlit area is. `DimStrength::MIN..=1.0`; the floor
+    /// keeps the dimmed area (and so edit mode) visibly distinct from "off".
     pub dim_strength: DimStrength,
     /// Radius of the clear circle, in pixels.
     pub radius_px: RadiusPx,

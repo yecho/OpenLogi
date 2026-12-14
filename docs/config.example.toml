@@ -176,9 +176,10 @@ linux = ["google-chrome", "Google-chrome"]
 windows = "exe:chrome.exe"
 
 # Circular screen highlight (spotlight): dims the rest of the display around
-# a clear circle that follows the cursor. Bind a gesture button's Click to
-# "ToggleSpotlight" to activate; while held, vertical motion adjusts radius
-# and horizontal motion adjusts dim strength. Adjusted values persist here.
+# a clear circle that follows the cursor. Bind a gesture button's Click (or a
+# plain single binding) to "ToggleSpotlight" to activate; while held, an
+# on-screen indicator shows edit mode and vertical motion adjusts radius while
+# horizontal motion adjusts dim strength. Adjusted values persist here.
 # [spotlight]
-# dim_strength = 0.75  # 0.0 = no dim, 1.0 = opaque black
+# dim_strength = 0.75  # 0.25..=1.0 — the floor keeps the dim (and edit mode) visible
 # radius_px = 200      # 40..=2000
