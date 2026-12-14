@@ -37,9 +37,9 @@ pub(crate) const SPOTLIGHT_APP_ID: &str = "openlogi-spotlight";
 /// draws around.
 pub(crate) struct SpotlightView {
     observation: SpotlightObservation,
-    /// The cursor in this window's own (display-local) pixel space, or `None`
-    /// until the first poll resolves it. The circle sits at the centre while
-    /// it is unknown.
+    /// The cursor in this window's own (display-local) pixel space. Seeded at
+    /// open time from a synchronous read, so the first frame is already at
+    /// the pointer; only a failed read leaves it `None` (centre fallback).
     cursor: Option<Point<Pixels>>,
     /// The display-local size of the window, set once when it is sized to the
     /// cursor's display. The bands and circle are laid out against it.
@@ -47,10 +47,14 @@ pub(crate) struct SpotlightView {
 }
 
 impl SpotlightView {
-    pub(crate) fn new(observation: SpotlightObservation, screen: Size<Pixels>) -> Self {
+    pub(crate) fn new(
+        observation: SpotlightObservation,
+        screen: Size<Pixels>,
+        cursor: Option<Point<Pixels>>,
+    ) -> Self {
         Self {
             observation,
-            cursor: None,
+            cursor,
             screen,
         }
     }
@@ -122,8 +126,8 @@ impl Render for SpotlightView {
             reason = "radius is a screen pixel count; f32's 23-bit mantissa is exact for all values in 40..=2000"
         )]
         let radius = px(self.observation.radius_px.max(1) as f32);
-        // Default to the display centre until the first poll resolves the
-        // cursor, so a freshly opened window is never blank.
+        // Fall back to the display centre only when the open-time cursor read
+        // failed, so a freshly opened window is never blank.
         let centre = self
             .cursor
             .unwrap_or_else(|| point(self.screen.width / 2.0, self.screen.height / 2.0));
@@ -189,7 +193,11 @@ fn edit_indicator(centre: Point<Pixels>, radius: Pixels, screen: Size<Pixels>) -
         .text_sm()
         .text_color(gpui::hsla(0.0, 0.0, 1.0, 0.9))
         .child(div().whitespace_nowrap().child("Adjusting spotlight"))
-        .child(div().whitespace_nowrap().child("\u{2195} up/down radius  \u{2194} left/right dim"))
+        .child(
+            div()
+                .whitespace_nowrap()
+                .child("\u{2195} up/down radius  \u{2194} left/right dim"),
+        )
 }
 
 /// One solid dim band at `origin` with the given `size`.
@@ -252,7 +260,9 @@ pub(crate) fn present(cx: &mut App, observation: SpotlightObservation) {
     }
 
     // Resolve the cursor's display once at open time; the window covers that
-    // display for the rest of its life.
+    // display for the rest of its life. The same read seeds the view's cursor,
+    // so the very first frame draws the circle at the pointer instead of the
+    // screen centre.
     let Some((origin, size)) = cursor_display(cx) else {
         warn!("spotlight became visible but the cursor's display could not be resolved");
         return;
@@ -262,9 +272,19 @@ pub(crate) fn present(cx: &mut App, observation: SpotlightObservation) {
     // coordinates; carry it as plain floats across the async boundary.
     let origin_x = f64::from(origin.x.as_f32());
     let origin_y = f64::from(origin.y.as_f32());
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "native cursor coordinates are screen-sized and exactly usable as GPUI f32 pixels"
+    )]
+    let seed = openlogi_hook::cursor_position().map(|cursor| {
+        point(
+            px((cursor.x - origin_x) as f32),
+            px((cursor.y - origin_y) as f32),
+        )
+    });
     let options = window_options(origin, size);
     match cx.open_window(options, |_window, cx| {
-        cx.new(|_| SpotlightView::new(observation, size))
+        cx.new(|_| SpotlightView::new(observation, size, seed))
     }) {
         Ok(handle) => {
             // Start the cursor poll from a `Context<Self>` (via the window
@@ -326,6 +346,7 @@ mod tests {
                 adjusting: false,
             },
             Size::new(px(100.0), px(100.0)),
+            None,
         );
         view.cursor = Some(point(px(10.0), px(10.0)));
         assert!(!view.move_cursor(point(px(10.5), px(10.5))));
