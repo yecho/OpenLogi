@@ -488,6 +488,7 @@ fn persisted_action_variant_names_are_stable() {
         "TapKeyHoldingModifiers",
         "TogglePrecisionMode",
         "ToggleSmartShift",
+        "ToggleSpotlight",
         "TypeText",
         "Undo",
         "VolumeDown",
