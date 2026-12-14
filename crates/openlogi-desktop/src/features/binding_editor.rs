@@ -421,6 +421,18 @@ mod tests {
     }
 
     #[test]
+    fn action_catalog_includes_spotlight() {
+        let actions = grouped_catalog()
+            .into_iter()
+            .flat_map(|(_, actions)| actions)
+            .collect::<Vec<_>>();
+        assert!(
+            actions.contains(&Action::ToggleSpotlight),
+            "Toggle Spotlight is missing from the binding picker's catalog"
+        );
+    }
+
+    #[test]
     fn run_command_field_commits_its_text_and_rejects_a_blank_command() {
         assert_eq!(
             run_command_action("snipaste snip".to_string()),
