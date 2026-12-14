@@ -11,14 +11,19 @@
 //! [`Action::ToggleSpotlight`](openlogi_core::binding::Action::ToggleSpotlight).
 //! Its press edge decides the session:
 //!
-//! - Spotlight **off** → the press turns it **on** and enters *adjust* mode;
+//! - Spotlight **off** → the press turns it **on** and enters *edit* mode;
 //!   the follow-up release ends the hold (the values, if any, are committed).
 //! - Spotlight **on** → the press turns it **off** and *arms* the release to
 //!   turn it back on. A release with no adjustment in between is the "second
 //!   click toggles off" case; a release that did adjust re-opens it with the
 //!   new values.
 //!
-//! While *adjusting*, raw motion scales radius (vertical, `dy > 0` shrinks)
+//! *Edit mode* is published in the observation (`adjusting`): while held, the
+//! overlay shows what motion does, so the user is never configuring an
+//! invisible spotlight. The dim strength has a non-zero floor
+//! ([`DimStrength::MIN`]), so edit mode is never mistaken for "spotlight off".
+//!
+//! While *editing*, raw motion scales radius (vertical, `dy > 0` shrinks)
 //! and dim strength (horizontal, `dx > 0` darkens). On release an adjusted
 //! session queues its values for persistence; the agent's lifecycle loop
 //! writes `[spotlight]` to `config.toml` and adopts it, so the values survive
@@ -71,6 +76,9 @@ struct State {
     /// Whether `adjust` changed the parameters during this session. Read on
     /// release to decide whether to persist and re-open.
     adjusted: bool,
+    /// Whether the trigger is held — the observation's `adjusting` flag, the
+    /// overlay's edit-mode indicator.
+    adjusting: bool,
     /// The persisted `[spotlight]` values, the seed for the next session and
     /// the commit target on release.
     config: SpotlightConfig,
@@ -91,6 +99,7 @@ impl SpotlightController {
             visible: false,
             radius_px: config.radius_px.into_inner(),
             dim_strength: config.dim_strength.into_inner(),
+            adjusting: false,
         };
         let (published, _) = watch::channel(initial);
         let (commits, _) = mpsc::unbounded_channel();
@@ -102,6 +111,7 @@ impl SpotlightController {
                 dim_strength: config.dim_strength,
                 phase: Phase::Idle,
                 adjusted: false,
+                adjusting: false,
                 config,
             })),
             published,
@@ -135,7 +145,7 @@ impl SpotlightController {
         click_slot.is_some_and(|action| *action == Action::ToggleSpotlight)
     }
 
-    /// The trigger press edge. Toggles the spotlight and enters adjust mode.
+    /// The trigger press edge. Toggles the spotlight and enters edit mode.
     pub fn press(&self) {
         let mut state = self.state();
         if state.visible {
@@ -143,6 +153,7 @@ impl SpotlightController {
             state.visible = false;
             state.phase = Phase::AdjustingOff;
             state.adjusted = false;
+            state.adjusting = true;
             state.generation = state.generation.wrapping_add(1);
             self.publish(&state);
         } else {
@@ -150,6 +161,7 @@ impl SpotlightController {
             state.visible = true;
             state.phase = Phase::AdjustingOn;
             state.adjusted = false;
+            state.adjusting = true;
             // Seed this session from the persisted config so a fresh toggle
             // starts from the saved values, not whatever a prior session left.
             state.radius_px = state.config.radius_px;
@@ -161,7 +173,7 @@ impl SpotlightController {
 
     /// One raw-motion sample while the trigger is held. Scales radius from
     /// vertical motion and dim strength from horizontal motion, clamped to the
-    /// valid ranges. A no-op outside an adjust session.
+    /// valid ranges. A no-op outside an edit session.
     pub fn adjust(&self, dx: i16, dy: i16) {
         let mut state = self.state();
         if state.phase == Phase::Idle {
@@ -221,18 +233,24 @@ impl SpotlightController {
     /// fire-and-forget through the commit channel.
     pub fn release(&self) {
         let mut state = self.state();
+        state.adjusting = false;
         match state.phase {
             Phase::AdjustingOn => {
                 // Ended the "turn on" press. Keep it visible; commit if adjusted.
+                // The indicator clears either way, so this path always publishes.
                 state.phase = Phase::Idle;
+                state.generation = state.generation.wrapping_add(1);
                 if state.adjusted {
                     let config = SpotlightConfig {
                         radius_px: state.radius_px,
                         dim_strength: state.dim_strength,
                     };
                     state.config = config.clone();
+                    self.publish(&state);
                     drop(state);
                     self.queue_commit(config);
+                } else {
+                    self.publish(&state);
                 }
             }
             Phase::AdjustingOff => {
@@ -252,6 +270,8 @@ impl SpotlightController {
                 } else {
                     // Clean second click: it already turned off on press.
                     state.phase = Phase::Idle;
+                    state.generation = state.generation.wrapping_add(1);
+                    self.publish(&state);
                 }
             }
             Phase::Idle => {}
@@ -294,6 +314,7 @@ impl SpotlightController {
             visible: state.visible,
             radius_px: state.radius_px.into_inner(),
             dim_strength: state.dim_strength.into_inner(),
+            adjusting: state.adjusting,
         });
     }
 
@@ -449,6 +470,63 @@ mod tests {
         assert!(
             commits.try_recv().is_err(),
             "a clean release persists nothing"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn press_sets_edit_mode_and_release_clears_it() {
+        let controller = SpotlightController::default();
+        assert!(!controller.observe(0).await.adjusting);
+
+        controller.press();
+        assert!(
+            controller.observe(0).await.adjusting,
+            "a held trigger is the edit-mode indicator the overlay shows"
+        );
+
+        controller.release();
+        let settled = controller.observe(0).await;
+        assert!(settled.visible);
+        assert!(
+            !settled.adjusting,
+            "releasing leaves the spotlight on but out of edit mode"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_second_press_holds_edit_mode_until_release() {
+        let controller = SpotlightController::default();
+        controller.press();
+        controller.release();
+
+        // Turning off by press keeps edit mode through the hold, then clears.
+        controller.press();
+        let held = controller.observe(0).await;
+        assert!(!held.visible);
+        assert!(held.adjusting);
+
+        controller.release();
+        let settled = controller.observe(0).await;
+        assert!(!settled.visible);
+        assert!(!settled.adjusting);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dim_never_reaches_zero() {
+        let controller = SpotlightController::default();
+        controller.press();
+
+        // Dragging fully left bottoms out at the non-zero floor, so a visible
+        // spotlight is never mistaken for a disabled one.
+        for _ in 0..10 {
+            controller.adjust(-10000, 0);
+        }
+        let dimmest = controller.observe(0).await;
+        assert!(dimmest.visible);
+        assert!(
+            (dimmest.dim_strength - f32::from(DimStrength::MIN)).abs() < 0.01,
+            "dim must floor at DimStrength::MIN, got {}",
+            dimmest.dim_strength
         );
     }
 }

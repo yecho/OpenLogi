@@ -181,7 +181,9 @@ pub use succession::Identity;
 ///      chooses on release, so the overlay reports the pointer leaving every
 ///      slot as well as entering one. `Agent::observe_spotlight` and
 ///      `SpotlightObservation` appended — the circular screen highlight
-///      (spotlight) state for the overlay to render.
+///      (spotlight) state for the overlay to render; `SpotlightObservation::
+///      adjusting` appended within it — whether the trigger is held in edit
+///      mode, so the overlay can show what motion does.
 pub const PROTOCOL_VERSION: u32 = 45;
 
 /// Environment variable through which the agent hands a supervised helper the
@@ -826,11 +828,11 @@ pub struct BacklightObservation {
 /// The spotlight (circular highlight / dim the rest) state for the overlay to
 /// render.
 ///
-/// Bumped only when `visible`, `radius_px`, or `dim_strength` actually changes
-/// — never per cursor move (the overlay follows the cursor locally; see the
-/// overlay's `spotlight.rs`). The agent answers *"the params are radius R, dim
-/// D, visible V"*; the overlay answers *"and I'll place the circle at the live
-/// cursor myself."*
+/// Bumped only when `visible`, `radius_px`, `dim_strength`, or `adjusting`
+/// actually changes — never per cursor move (the overlay follows the cursor
+/// locally; see the overlay's `spotlight.rs`). The agent answers *"the params
+/// are radius R, dim D, visible V"*; the overlay answers *"and I'll place the
+/// circle at the live cursor myself."*
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpotlightObservation {
     /// Generation of this observation on the spotlight channel.
@@ -839,8 +841,12 @@ pub struct SpotlightObservation {
     pub visible: bool,
     /// Clear-circle radius in pixels (clamped by `RadiusPx`).
     pub radius_px: u32,
-    /// Dim opacity 0.0..=1.0 (clamped by `DimStrength`).
+    /// Dim opacity `DimStrength::MIN..=1.0` (clamped by `DimStrength`).
     pub dim_strength: f32,
+    /// Whether the trigger is held and motion currently edits the params.
+    /// The overlay shows an edit-mode indicator while this is true, so the
+    /// user is never configuring an invisible spotlight.
+    pub adjusting: bool,
 }
 
 /// The transient lock-key indicator: the lock key a keyboard just turned on

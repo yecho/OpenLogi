@@ -3,9 +3,12 @@
 //! that follows the pointer.
 //!
 //! The agent owns *whether* it shows and *what* it looks like
-//! ([`openlogi_ipc::SpotlightObservation`]); this module draws it. The window
-//! never takes focus and never intercepts a click (macOS: `setIgnoresMouseEvents`),
-//! so the app underneath stays fully usable while the spotlight is up.
+//! ([`openlogi_ipc::SpotlightObservation`]); this module draws it. While the
+//! trigger is held (`adjusting`), an edit-mode indicator near the circle shows
+//! which motion changes what, so the user is never configuring an invisible
+//! spotlight. The window never takes focus and never intercepts a click
+//! (macOS: `setIgnoresMouseEvents`), so the app underneath stays fully usable
+//! while the spotlight is up.
 //!
 //! Performance: the window covers one display and redraws only when the cursor
 //! has actually moved (≥1px) or the observation changed. The cursor is polled
@@ -131,7 +134,7 @@ impl Render for SpotlightView {
         let top = (centre.y - radius).max(px(0.0));
         let bottom = (centre.y + radius).min(self.screen.height);
 
-        div().size_full().relative().child(
+        let mut root = div().size_full().relative().child(
             // Top band: full width above the circle.
             band(px(0.0), px(0.0), self.screen.width, top, dim)
                 .child(
@@ -152,8 +155,41 @@ impl Render for SpotlightView {
                         dim,
                     ),
                 ),
-        )
+        );
+        if self.observation.adjusting {
+            root = root.child(edit_indicator(centre, radius, self.screen));
+        }
+        root
     }
+}
+
+/// The edit-mode hint, drawn just below the circle while the trigger is held:
+/// which axis changes which parameter. Positioned to stay on-screen near the
+/// edges; plain text, no background, so it never blocks the dim read.
+fn edit_indicator(centre: Point<Pixels>, radius: Pixels, screen: Size<Pixels>) -> Div {
+    const LINE_HEIGHT: Pixels = px(16.0);
+    // Centre the hint horizontally on the circle, clamped so it stays fully
+    // on-screen; sit it just below the circle, flipped above near the bottom.
+    let width = px(220.0);
+    let x = (centre.x - width / 2.0).clamp(px(0.0), screen.width - width);
+    let below = centre.y + radius + px(8.0);
+    let y = if below + LINE_HEIGHT > screen.height {
+        (centre.y - radius - LINE_HEIGHT - px(8.0)).max(px(0.0))
+    } else {
+        below
+    };
+    div()
+        .absolute()
+        .left(px(x.as_f32()))
+        .top(px(y.as_f32()))
+        .w(px(width.as_f32()))
+        .flex()
+        .flex_col()
+        .items_center()
+        .text_sm()
+        .text_color(gpui::hsla(0.0, 0.0, 1.0, 0.9))
+        .child(div().whitespace_nowrap().child("Adjusting spotlight"))
+        .child(div().whitespace_nowrap().child("\u{2195} up/down radius  \u{2194} left/right dim"))
 }
 
 /// One solid dim band at `origin` with the given `size`.
@@ -287,6 +323,7 @@ mod tests {
                 visible: true,
                 radius_px: 200,
                 dim_strength: 0.75,
+                adjusting: false,
             },
             Size::new(px(100.0), px(100.0)),
         );

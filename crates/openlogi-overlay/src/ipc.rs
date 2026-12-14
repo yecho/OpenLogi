@@ -202,6 +202,7 @@ const fn no_spotlight() -> SpotlightObservation {
         visible: false,
         radius_px: 0,
         dim_strength: 0.0,
+        adjusting: false,
     }
 }
 

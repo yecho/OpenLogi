@@ -560,8 +560,9 @@ fn action_ring_types() {
             visible: true,
             radius_px: 200,
             dim_strength: 0.75,
+            adjusting: true,
         },
-        "0701c80000403f",
+        "0701c80000403f01",
     );
     assert_wire(&ActionRingCommandError::SessionNotFound, "00");
     assert_wire(&ActionRingCommandError::SlotEmpty, "01");

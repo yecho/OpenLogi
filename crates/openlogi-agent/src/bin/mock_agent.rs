@@ -1612,6 +1612,7 @@ impl Agent for MockAgent {
             visible: false,
             radius_px: 200,
             dim_strength: 0.75,
+            adjusting: false,
         }
     }
 }
