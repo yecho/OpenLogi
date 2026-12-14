@@ -42,8 +42,8 @@ use tracing::{debug, warn};
 use walkdir::WalkDir;
 
 use self::images::{
-    buttons_image_for, find_variant_in_manifest, load_manifest, metadata_for, read_png_dimensions,
-    variant_image_for,
+    buttons_image_for, candidate_manifest_bases, find_variant_in_manifest, load_manifest,
+    metadata_for, read_png_dimensions, variant_image_for,
 };
 pub(crate) use self::paths::user_cache_root;
 use self::paths::{bundle_assets_root, load_index};
@@ -168,6 +168,7 @@ fn main_view(path: PathBuf, side: Option<&SideView>, front: Option<&PathBuf>) ->
 fn resolve_side_view(
     dir: &Path,
     entry: &DeviceEntry,
+    depot: &str,
     manifest: Option<&DepotManifest>,
     extended_model_id: u8,
     metadata: &Metadata,
@@ -176,10 +177,16 @@ fn resolve_side_view(
         .image(SIDE_VIEW_KEY)
         .filter(|image| !image.assignments.is_empty())?;
     let variant = manifest.and_then(|m| {
-        entry.model_id_candidates().find_map(|base| {
-            m.resource_for_variant(base, extended_model_id, SIDE_VIEW_KEY)
-                .map(str::to_string)
-        })
+        // Same candidate bases as every other manifest lookup: some
+        // depots (e.g. `g502x_lightspeed_ext1`) key their manifest on the
+        // depot name, not a pid, so pid-only candidates would miss the
+        // colour variant and fall back to the base render.
+        candidate_manifest_bases(entry, depot)
+            .into_iter()
+            .find_map(|base| {
+                m.resource_for_variant(&base, extended_model_id, SIDE_VIEW_KEY)
+                    .map(str::to_string)
+            })
     });
     let image_path = variant
         .into_iter()
@@ -428,8 +435,14 @@ impl AssetResolver {
                 debug!(depot, root = %root.display(), "depot ships no hotspot metadata — rendering image without hotspots");
                 Metadata::default()
             };
-            let side_view =
-                resolve_side_view(&dir, entry, manifest.as_ref(), extended_model_id, &metadata);
+            let side_view = resolve_side_view(
+                &dir,
+                entry,
+                depot,
+                manifest.as_ref(),
+                extended_model_id,
+                &metadata,
+            );
             let image_path = main_view(image_path, side_view.as_ref(), hero_image_path.as_ref());
             let (png_width, png_height) = match read_png_dimensions(&image_path) {
                 Ok(dims) => dims,
