@@ -212,8 +212,14 @@ pub(super) fn press_menu_item(combo: &KeyCombo, localized: Option<&MenuShortcut>
             return MenuPress::TargetChanged;
         }
         let Some(item) = item else {
+            tracing::debug!(
+                pid,
+                wanted = ?wanted.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(),
+                "menu shortcut search found no matching item — falling back to keys"
+            );
             return MenuPress::NotPressed;
         };
+        tracing::debug!(pid, "menu item found — pressing it via AXPress");
         // SAFETY: `item` is a retained AXUIElement and the action a valid string.
         if unsafe { item.perform_action(&CFString::from_static_str("AXPress")) } == AXError::Success
         {
