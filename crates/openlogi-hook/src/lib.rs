@@ -307,11 +307,6 @@ pub enum MouseEvent {
         delta_x: i32,
         /// Positive = down, negative = up.
         delta_y: i32,
-        /// Best-effort physical source. `None` when the platform cannot
-        /// attribute the event (Linux/Windows) or it was synthetic. The
-        /// spotlight freeze uses this to swallow only the configured mouse's
-        /// motion, never a trackpad's.
-        device: Option<EventDevice>,
     },
     /// The OS interrupted event capture (on macOS, the tap was disabled by a
     /// timeout or by competing user input). Any in-progress gesture hold must be

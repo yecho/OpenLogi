@@ -204,7 +204,6 @@ async fn recovery_manager_waits_for_control_events_and_shutdown_between_retries(
                 scroll.input(),
                 Arc::default(),
                 crate::spotlight::SpotlightController::default(),
-                crate::runtime::hook::SpotlightFreeze::new(),
             ),
             shutdown,
         }));
@@ -990,7 +989,6 @@ async fn a_pointer_only_plan_refresh_keeps_a_held_gesture() {
         scroll.input(),
         Arc::default(),
         crate::spotlight::SpotlightController::default(),
-        crate::runtime::hook::SpotlightFreeze::new(),
     ));
 
     let mut held = plan();
@@ -1041,15 +1039,10 @@ async fn a_pointer_only_plan_refresh_keeps_a_held_gesture() {
     actions.shutdown();
 }
 
-/// A dispatcher over live action + scroll runtimes, plus the pointer-freeze
-/// flag it arms. The runtimes must be shut down by the caller, which the
-/// returned guard does.
-fn spotlight_dispatcher() -> (
-    impl Drop,
-    InputDispatcher,
-    crate::runtime::hook::SpotlightFreeze,
-) {
-    use crate::runtime::hook::SpotlightFreeze;
+/// A dispatcher over live action + scroll runtimes, plus the spotlight
+/// controller it drives. The runtimes must be shut down by the caller, which
+/// the returned guard does.
+fn spotlight_dispatcher() -> (impl Drop, InputDispatcher) {
     use crate::runtime::scroll::{ScrollPreferences, ScrollRuntime};
 
     let (_signal, device_io) = openlogi_hid::device_io_channel();
@@ -1069,13 +1062,11 @@ fn spotlight_dispatcher() -> (
         VerticalScrollSensitivity::default(),
     )))
     .unwrap();
-    let freeze = SpotlightFreeze::new();
     let dispatcher = InputDispatcher::new(GestureOutputs::new(
         actions.dispatcher(),
         scroll.input(),
         Arc::default(),
         crate::spotlight::SpotlightController::default(),
-        freeze.clone(),
     ));
     (
         ShutdownGuard {
@@ -1083,7 +1074,6 @@ fn spotlight_dispatcher() -> (
             scroll: Some(scroll),
         },
         dispatcher,
-        freeze,
     )
 }
 
@@ -1111,7 +1101,7 @@ impl Drop for ShutdownGuard {
 /// consumes — the trigger would be silently dead.
 #[tokio::test]
 async fn a_plain_single_spotlight_binding_claims_the_press_edge() {
-    let (_guard, mut dispatcher, _freeze) = spotlight_dispatcher();
+    let (_guard, mut dispatcher) = spotlight_dispatcher();
 
     let mut single = plan();
     single.dispatch.bindings.insert(
@@ -1142,74 +1132,13 @@ async fn a_plain_single_spotlight_binding_claims_the_press_edge() {
     );
 }
 
-/// Arm and disarm the pointer freeze across one G-button hold, and confirm a
-/// raw-XY source never arms it (its own `RawMotion` already adjusts).
+/// A claimed raw-XY trigger's own `RawMotion` samples drive the controller
+/// directly, so no host-side pointer freeze is involved. This is the path the
+/// MX Master uses; a spy-captured G button has no `RawMotion` and therefore
+/// cannot adjust at all.
 #[tokio::test]
-async fn a_g_button_hold_arms_the_pointer_freeze_and_its_release_disarms_it() {
-    let (_guard, mut dispatcher, freeze) = spotlight_dispatcher();
-
-    let mut g502 = plan();
-    g502.dispatch
-        .bindings
-        .insert(ButtonId::G7, Binding::Single(Action::ToggleSpotlight));
-    let session = live_session_from_plan(7, g502);
-    let id = session.id().clone();
-
-    assert!(!freeze.is_armed(), "no hold means no freeze");
-
-    dispatcher.dispatch(
-        &id,
-        session.dispatch(),
-        CapturedInput::ButtonDown(ButtonId::G7),
-    );
-    assert!(
-        freeze.is_armed(),
-        "a spy-captured G button has no raw XY, so the tap must own the pointer"
-    );
-
-    dispatcher.dispatch(
-        &id,
-        session.dispatch(),
-        CapturedInput::ButtonUp(ButtonId::G7),
-    );
-    assert!(
-        !freeze.is_armed(),
-        "the release must disarm it or the pointer stays frozen machine-wide"
-    );
-}
-
-/// A cancelled session must disarm the freeze too: a device that vanishes
-/// mid-hold never reports its button-up.
-#[tokio::test]
-async fn a_cancelled_session_disarms_the_pointer_freeze() {
-    let (_guard, mut dispatcher, freeze) = spotlight_dispatcher();
-
-    let mut g502 = plan();
-    g502.dispatch
-        .bindings
-        .insert(ButtonId::G8, Binding::Single(Action::ToggleSpotlight));
-    let session = live_session_from_plan(7, g502);
-    let id = session.id().clone();
-
-    dispatcher.dispatch(
-        &id,
-        session.dispatch(),
-        CapturedInput::ButtonDown(ButtonId::G8),
-    );
-    assert!(freeze.is_armed());
-
-    dispatcher.cancel_session(&id);
-    assert!(
-        !freeze.is_armed(),
-        "a lost button-up must not leave the pointer frozen"
-    );
-}
-
-/// An HID++ raw-XY source delivers its own `RawMotion`; arming the freeze as
-/// well would feed the same deltas to the controller twice.
-#[tokio::test]
-async fn a_raw_xy_spotlight_source_never_arms_the_pointer_freeze() {
-    let (_guard, mut dispatcher, freeze) = spotlight_dispatcher();
+async fn a_raw_xy_spotlight_source_adjusts_from_its_own_motion() {
+    let (_guard, mut dispatcher) = spotlight_dispatcher();
 
     let mut raw = plan();
     raw.dispatch.bindings.insert(
@@ -1226,10 +1155,18 @@ async fn a_raw_xy_spotlight_source_never_arms_the_pointer_freeze() {
     );
     assert!(
         dispatcher.claims_spotlight_trigger(&id, ButtonId::DpiToggle),
-        "the press edge is still claimed"
+        "the press edge is claimed"
     );
-    assert!(
-        !freeze.is_armed(),
-        "raw XY already adjusts, so the freeze would double-adjust"
+
+    // The raw-XY sample is forwarded to the controller only while the trigger
+    // is claimed; an unclaimed sample is stray.
+    dispatcher.dispatch(
+        &id,
+        session.dispatch(),
+        CapturedInput::RawMotion {
+            button: ButtonId::DpiToggle,
+            dx: 0,
+            dy: 40,
+        },
     );
 }

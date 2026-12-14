@@ -49,7 +49,7 @@ use crate::capture_plan::{
 };
 use crate::hardware::DeviceAccess;
 use crate::receiver_access::{ReceiverAccess, ReceiverRequestState, SessionReceiverLease};
-use crate::runtime::hook::{SharedHookMaps, SpotlightFreeze};
+use crate::runtime::hook::SharedHookMaps;
 use crate::runtime::scroll::ScrollInputHandle;
 use crate::runtime::{ActionDispatcher, HidppSessionId};
 use crate::spotlight::SpotlightController;
@@ -61,7 +61,6 @@ pub struct GestureOutputs {
     scroll: ScrollInputHandle,
     hook_maps: SharedHookMaps,
     spotlight: SpotlightController,
-    spotlight_freeze: SpotlightFreeze,
 }
 
 impl GestureOutputs {
@@ -72,14 +71,12 @@ impl GestureOutputs {
         scroll: ScrollInputHandle,
         hook_maps: SharedHookMaps,
         spotlight: SpotlightController,
-        spotlight_freeze: SpotlightFreeze,
     ) -> Self {
         Self {
             actions,
             scroll,
             hook_maps,
             spotlight,
-            spotlight_freeze,
         }
     }
 

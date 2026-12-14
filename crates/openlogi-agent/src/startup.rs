@@ -229,7 +229,6 @@ pub(crate) fn spawn_hidpp_watchers(
             inputs.scroll_input.clone(),
             shared.hook_maps.clone(),
             spotlight.clone(),
-            shared.spotlight_freeze.clone(),
         ),
     );
     let host_switch = watchers::host_switch::spawn(
