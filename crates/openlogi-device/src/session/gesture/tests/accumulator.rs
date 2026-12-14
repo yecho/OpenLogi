@@ -101,6 +101,19 @@ fn next_gesture(
     }
 }
 
+/// Read the next raw-travel sample, skipping lifecycle edges and any committed
+/// gesture. Mirrors [`next_gesture`] for the continuous-adjustment stream.
+fn next_raw_motion(
+    rx: &mut mpsc::UnboundedReceiver<CapturedInput>,
+) -> Result<CapturedInput, mpsc::error::TryRecvError> {
+    loop {
+        let input = rx.try_recv()?;
+        if matches!(input, CapturedInput::RawMotion { .. }) {
+            return Ok(input);
+        }
+    }
+}
+
 #[test]
 fn a_still_held_second_source_takes_over_when_the_holder_releases() {
     // Both sources diverted: press the gesture button, add the panel, release
@@ -170,6 +183,10 @@ fn raw_xy_during_a_two_source_overlap_is_dropped_not_misattributed() {
         next_gesture(&mut rx).is_err(),
         "ambiguous overlap motion must not commit a swipe"
     );
+    assert!(
+        next_raw_motion(&mut rx).is_err(),
+        "ambiguous overlap motion must not reach the raw stream either"
+    );
 
     // The panel lifts; the surviving hold accumulates again.
     handle_reprog(&mut acc, press(), BOTH, &[], &[], &tx);
@@ -224,6 +241,10 @@ fn a_same_report_swap_to_the_panel_still_discards_its_contact_jump() {
     assert!(
         next_gesture(&mut rx).is_err(),
         "the panel's contact jump must not commit a swipe"
+    );
+    assert!(
+        next_raw_motion(&mut rx).is_err(),
+        "the contact jump must not reach the raw stream either"
     );
     handle_reprog(
         &mut acc,
@@ -304,6 +325,45 @@ fn a_held_gesture_commits_a_swipe_and_does_not_also_click() {
     assert!(
         next_gesture(&mut rx).is_err(),
         "a committed swipe must not also click on release"
+    );
+}
+
+#[test]
+fn a_clean_sample_emits_raw_motion_in_addition_to_a_committed_gesture() {
+    // Continuous consumers (spotlight) read raw travel emitted *alongside* any
+    // committed swipe: the same clean sample both commits a direction and is
+    // handed to the raw stream, each attributed to the holding source.
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut acc = CaptureAccum::default();
+
+    handle_reprog(&mut acc, press(), GESTURE, &[], &[], &tx);
+    stale_report(&mut acc, &tx);
+    acc.backdate_hold_for_test();
+    handle_reprog(
+        &mut acc,
+        RawControlEvent::RawXy { dx: 120, dy: 5 },
+        GESTURE,
+        &[],
+        &[],
+        &tx,
+    );
+
+    assert_eq!(
+        next_gesture(&mut rx),
+        Ok(CapturedInput::Gesture(
+            ButtonId::GestureButton,
+            GestureDirection::Right
+        )),
+        "the swipe still commits"
+    );
+    assert_eq!(
+        next_raw_motion(&mut rx),
+        Ok(CapturedInput::RawMotion {
+            button: ButtonId::GestureButton,
+            dx: 120,
+            dy: 5,
+        }),
+        "the same sample is also handed to the raw stream"
     );
 }
 
@@ -641,6 +701,14 @@ fn a_side_gesture_button_uses_its_hidpp_raw_xy() {
     );
     assert_eq!(
         rx.try_recv(),
+        Ok(CapturedInput::RawMotion {
+            button: ButtonId::Forward,
+            dx: -120,
+            dy: 5,
+        })
+    );
+    assert_eq!(
+        rx.try_recv(),
         Ok(CapturedInput::ButtonUp(ButtonId::Forward))
     );
     assert!(
@@ -709,6 +777,14 @@ fn a_dpi_gesture_button_uses_the_shared_raw_xy_path() {
             ButtonId::DpiToggle,
             GestureDirection::Up
         ))
+    );
+    assert_eq!(
+        rx.try_recv(),
+        Ok(CapturedInput::RawMotion {
+            button: ButtonId::DpiToggle,
+            dx: 5,
+            dy: -120,
+        })
     );
     assert_eq!(
         rx.try_recv(),

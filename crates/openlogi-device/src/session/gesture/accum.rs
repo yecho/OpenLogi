@@ -259,6 +259,14 @@ impl CaptureAccum {
             debug!(?direction, %button, "gesture committed");
             let _ = sink.send(CapturedInput::Gesture(*button, direction));
         }
+        // Continuous consumers (spotlight) read the raw travel *in addition*
+        // to any committed direction: a hold's drag is one motion stream, and
+        // each side decides what a sample means for it.
+        let _ = sink.send(CapturedInput::RawMotion {
+            button: *button,
+            dx,
+            dy,
+        });
     }
 
     /// Attribute one raw wheel report to the earliest-pressed wheel-hold
