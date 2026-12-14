@@ -7,6 +7,7 @@ mod diverted;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, RwLock};
 use std::thread;
@@ -58,6 +59,36 @@ pub struct HookMaps {
     /// Devices with a G-Shift button held, set by HID++ capture. Survives map
     /// rebuilds like `diverted_buttons`.
     pub(crate) shift_held: BTreeSet<String>,
+}
+
+/// Whether a spotlight hold is in progress and the pointer should be frozen.
+///
+/// Deliberately **not** a [`HookMaps`] field: the tap callback reads this on
+/// every pointer move, and a per-move lock there would put a contended mutex
+/// on the hottest path in the agent. The gesture dispatcher is the only writer
+/// — it arms this on a G-button spotlight claim and clears it on release,
+/// session cancel, or a capture interrupt — so it stays a single authority with
+/// no mirror to keep aligned.
+#[derive(Clone, Debug, Default)]
+pub struct SpotlightFreeze(Arc<AtomicBool>);
+
+impl SpotlightFreeze {
+    /// A freeze that is not armed.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Arm or disarm the freeze.
+    pub fn set(&self, freeze: bool) {
+        self.0.store(freeze, Ordering::Relaxed);
+    }
+
+    /// Whether the freeze is armed.
+    #[must_use]
+    pub fn is_armed(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 impl HookMaps {
@@ -286,6 +317,55 @@ fn try_queue_action(
     }
 }
 
+/// Off-thread worker for spotlight adjust deltas so the tap callback never
+/// blocks on the `SpotlightController` mutex. Same bounded-queue + fail-open
+/// policy as the action worker.
+type QueuedSpotlightAdjust = (i16, i16);
+
+fn spawn_spotlight_adjust_worker(
+    spotlight: crate::spotlight::SpotlightController,
+) -> mpsc::SyncSender<QueuedSpotlightAdjust> {
+    let (tx, rx) = mpsc::sync_channel::<QueuedSpotlightAdjust>(64);
+    let _ = thread::Builder::new()
+        .name("openlogi-spotlight".into())
+        .spawn(move || {
+            while let Ok((dx, dy)) = rx.recv() {
+                spotlight.adjust(dx, dy);
+            }
+        });
+    tx
+}
+
+/// Queue a spotlight adjust delta without blocking the tap callback. Returns
+/// `false` if the queue is full (caller should fail open and pass the motion
+/// through so the cursor keeps moving).
+fn try_queue_spotlight_adjust(
+    tx: &mpsc::SyncSender<QueuedSpotlightAdjust>,
+    dx: i32,
+    dy: i32,
+) -> bool {
+    // Clamp to i16 range — the controller's adjust takes i16, and per-event
+    // pointer deltas are small integers far within that range.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "per-event pointer deltas are small integers, far within i16"
+    )]
+    let dx = dx as i16;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "per-event pointer deltas are small integers, far within i16"
+    )]
+    let dy = dy as i16;
+    if tx.try_send((dx, dy)).is_err() {
+        // Fail open: don't log every dropped sample (could be thousands per
+        // second); the action worker's warn is the precedent but for a
+        // high-frequency path it would flood. Silently drop.
+        false
+    } else {
+        true
+    }
+}
+
 /// Remap path for Middle/Back/Forward. Must stay lock-light and non-blocking.
 fn handle_button(
     id: ButtonId,
@@ -441,12 +521,30 @@ fn queued_event_disposition(queued: bool) -> EventDisposition {
 }
 
 /// Feed an in-progress gesture hold; always pass motion through so the cursor moves.
+/// When the spotlight freeze is active and the source is a remappable Logitech
+/// mouse, swallow the delta and forward it to the spotlight adjust worker
+/// instead — the pointer stands still while the user edits radius/dim.
 fn handle_moved(
     delta_x: i32,
     delta_y: i32,
+    device: Option<&EventDevice>,
     hooks: &SharedHookMaps,
     dispatcher: &ActionDispatcher,
+    spotlight_tx: &mpsc::SyncSender<QueuedSpotlightAdjust>,
+    freeze: &SpotlightFreeze,
 ) -> EventDisposition {
+    // Spotlight freeze: when armed, suppress motion from remappable sources
+    // and forward the deltas to the adjust worker. The flag is an atomic read,
+    // so the overwhelming majority of moves — no hold in progress — cost one
+    // relaxed load and no lock. Fail open on queue full (pass the motion
+    // through so the cursor keeps moving).
+    if freeze.is_armed() && button_source_may_remap(device) {
+        if try_queue_spotlight_adjust(spotlight_tx, delta_x, delta_y) {
+            return EventDisposition::Suppress;
+        }
+        // Queue full — fail open, fall through to normal handling.
+    }
+
     let commit = HOLD.with_borrow_mut(|h| h.accumulate(delta_x, delta_y));
     if let Some((press, button, dir)) = commit {
         let action = hooks.try_read().ok().map(|m| {
@@ -521,6 +619,8 @@ pub fn start(
     scroll: ScrollInputHandle,
     monitor: SharedEventMonitor,
     flow: FlowInput,
+    spotlight: crate::spotlight::SpotlightController,
+    freeze: SpotlightFreeze,
 ) -> Option<Hook> {
     if !Hook::has_accessibility() {
         warn!(
@@ -532,6 +632,8 @@ pub fn start(
 
     // Actions never run on the tap callback thread (HID CGEventTap freeze hazard).
     let action_tx = spawn_action_worker(dispatcher.clone());
+    // Spotlight adjust deltas are forwarded off-thread the same way.
+    let spotlight_tx = spawn_spotlight_adjust_worker(spotlight);
 
     // The per-hold pointer accumulator lives in the thread-local `HOLD`; the
     // callback must never block — see the freeze-hazard note in `macos.rs`.
@@ -551,15 +653,30 @@ pub fn start(
                     &dispatcher,
                     openlogi_hook::frontmost_safari_pid,
                 ),
-                MouseEvent::Moved { delta_x, delta_y } => {
+                MouseEvent::Moved {
+                    delta_x,
+                    delta_y,
+                    device,
+                } => {
                     flow.moved();
-                    handle_moved(delta_x, delta_y, &hooks, &dispatcher)
+                    handle_moved(
+                        delta_x,
+                        delta_y,
+                        device.as_ref(),
+                        &hooks,
+                        &dispatcher,
+                        &spotlight_tx,
+                        &freeze,
+                    )
                 }
                 MouseEvent::CaptureInterrupted => {
                     HOLD.with_borrow_mut(HoldState::cancel);
                     HELD_KEYS.with_borrow_mut(HashSet::clear);
                     dispatcher.cancel_hook_thread_buttons();
                     scroll.cancel_hooks();
+                    // Clear the spotlight freeze so a lost button-up doesn't
+                    // leave the pointer frozen machine-wide.
+                    freeze.set(false);
                     EventDisposition::PassThrough
                 }
                 MouseEvent::Scroll {

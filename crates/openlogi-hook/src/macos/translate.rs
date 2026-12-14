@@ -268,6 +268,8 @@ pub(super) fn translate(etype: CGEventType, event: &CGEvent) -> Option<MouseEven
             refresh_attribution(event);
             let dx = event.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_X);
             let dy = event.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y);
+            let sender = event_sender_id(event);
+            let device = sender.map(sender_device_info).map(|info| info.event_device);
             #[expect(
                 clippy::cast_possible_truncation,
                 reason = "per-event pointer deltas are small integers, far within i32"
@@ -275,6 +277,7 @@ pub(super) fn translate(etype: CGEventType, event: &CGEvent) -> Option<MouseEven
             Some(MouseEvent::Moved {
                 delta_x: dx as i32,
                 delta_y: dy as i32,
+                device,
             })
         }
         CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput => {
