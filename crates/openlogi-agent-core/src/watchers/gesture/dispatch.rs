@@ -109,8 +109,9 @@ pub(super) struct InputDispatcher {
     shift_held: HeldShift,
     /// The HID++ gesture sources whose press edge is claimed by the spotlight
     /// trigger, so their plain-click / swipe dispatch is suppressed for the
-    /// duration of the hold. A source enters here when its Click slot is bound
-    /// to [`Action::ToggleSpotlight`] and its press is admitted.
+    /// duration of the hold. A source enters here when its Click slot — or its
+    /// plain single binding — is [`Action::ToggleSpotlight`] and its press is
+    /// admitted.
     spotlight_triggers: HashSet<(HidppSessionId, ButtonId)>,
 }
 
@@ -131,6 +132,16 @@ impl InputDispatcher {
     #[cfg(test)]
     pub(super) fn holds_gesture_press(&self, session: &HidppSessionId, button: ButtonId) -> bool {
         self.held_presses.get(session, button).is_some()
+    }
+
+    /// Whether `button`'s press edge is claimed by the spotlight trigger.
+    #[cfg(test)]
+    pub(super) fn claims_spotlight_trigger(
+        &self,
+        session: &HidppSessionId,
+        button: ButtonId,
+    ) -> bool {
+        self.spotlight_triggers.contains(&(session.clone(), button))
     }
 
     /// Cancel every input lifecycle retained for one capture session.
@@ -323,22 +334,36 @@ impl InputDispatcher {
         }
     }
 
-    /// Claim `button` as the spotlight trigger when its Click slot is bound to
-    /// [`Action::ToggleSpotlight`], and toggle the spotlight on the press edge.
-    /// Returns `true` when the press was claimed (the caller suppresses the
-    /// button's own click/gesture dispatch for this hold).
+    /// Claim `button` as the spotlight trigger when its Click slot — or, for a
+    /// source carrying a plain single binding instead of a gesture map, its own
+    /// binding — is [`Action::ToggleSpotlight`], and toggle the spotlight on the
+    /// press edge. Returns `true` when the press was claimed (the caller
+    /// suppresses the button's own click/gesture dispatch for this hold).
+    ///
+    /// A plain-diverted single binding carries no raw-XY motion, so the
+    /// press/release toggle works while the runtime adjust is inert; the
+    /// controller ignores motion it never receives.
     fn start_spotlight(
         &mut self,
         session: &HidppSessionId,
         plan: &DispatchPlan,
         button: ButtonId,
     ) -> bool {
-        let click_slot = plan
+        let click_slot = match plan
             .gesture_bindings
             .get(&button)
             .or_else(|| plan.side_gesture_bindings.get(&button))
-            .and_then(|map| map.get(&GestureDirection::Click));
-        if !SpotlightController::is_trigger(click_slot) {
+            .and_then(|map| map.get(&GestureDirection::Click))
+        {
+            Some(action) => Some(action.clone()),
+            None => {
+                // A gesture source outside gesture mode keeps a plain single
+                // binding; its press edge is the only trigger surface left.
+                let shifted = self.shift_held.active(session);
+                press_binding(plan, button, shifted).map(Binding::click_action)
+            }
+        };
+        if !SpotlightController::is_trigger(click_slot.as_ref()) {
             return false;
         }
         debug!(key = session.device_key(), %button, "spotlight trigger pressed");
