@@ -199,7 +199,12 @@ async fn recovery_manager_waits_for_control_events_and_shutdown_between_retries(
             capture_plans,
             receiver_requests: access.subscribe_requests(),
             access: device_access,
-            outputs: GestureOutputs::new(actions.dispatcher(), scroll.input(), Arc::default()),
+            outputs: GestureOutputs::new(
+                actions.dispatcher(),
+                scroll.input(),
+                Arc::default(),
+                crate::spotlight::SpotlightController::default(),
+            ),
             shutdown,
         }));
 
@@ -983,6 +988,7 @@ async fn a_pointer_only_plan_refresh_keeps_a_held_gesture() {
         actions.dispatcher(),
         scroll.input(),
         Arc::default(),
+        crate::spotlight::SpotlightController::default(),
     ));
 
     let mut held = plan();

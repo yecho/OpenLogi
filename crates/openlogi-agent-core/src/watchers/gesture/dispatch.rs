@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU8;
 use std::time::Instant;
 
-use openlogi_core::binding::{Action, Binding, ButtonId, HeldWheel, default_binding};
+use openlogi_core::binding::{
+    Action, Binding, ButtonId, GestureDirection, HeldWheel, default_binding,
+};
 use openlogi_core::config::ThumbwheelSensitivity;
 use openlogi_core::scroll::ScrollDelta;
 use openlogi_hid::CapturedInput;
@@ -18,6 +20,7 @@ use super::GestureOutputs;
 use crate::capture_plan::DispatchPlan;
 use crate::runtime::hook::SharedHookMaps;
 use crate::runtime::{HidppSessionId, PointerPress, PressToken};
+use crate::spotlight::SpotlightController;
 
 /// Effective thumb-wheel configuration whose continuity is tied to one
 /// dispatch plan. A binding or sensitivity update clears accumulated state
@@ -104,6 +107,11 @@ pub(super) struct InputDispatcher {
     wheels: SessionWheels,
     held_presses: HeldPresses,
     shift_held: HeldShift,
+    /// The HID++ gesture sources whose press edge is claimed by the spotlight
+    /// trigger, so their plain-click / swipe dispatch is suppressed for the
+    /// duration of the hold. A source enters here when its Click slot is bound
+    /// to [`Action::ToggleSpotlight`] and its press is admitted.
+    spotlight_triggers: HashSet<(HidppSessionId, ButtonId)>,
 }
 
 impl InputDispatcher {
@@ -115,6 +123,7 @@ impl InputDispatcher {
             wheels: SessionWheels::default(),
             held_presses: HeldPresses::default(),
             shift_held: HeldShift::default(),
+            spotlight_triggers: HashSet::new(),
         }
     }
 
@@ -206,6 +215,12 @@ impl InputDispatcher {
         let key = session.device_key();
         match input {
             CapturedInput::Gesture(button, direction) => {
+                // A spotlight-trigger hold owns its motion: a continuous drag
+                // must not also fire the direction bindings of the same hold.
+                if self.spotlight_triggers.contains(&(session.clone(), button)) {
+                    debug!(key, %button, ?direction, "spotlight trigger hold — swipe suppressed");
+                    return;
+                }
                 let Some(press) = self.held_presses.get(session, button) else {
                     debug!(key, %button, ?direction, "gesture from a canceled button lifecycle — ignored");
                     return;
@@ -230,6 +245,13 @@ impl InputDispatcher {
             }
             CapturedInput::ButtonDown(button) => {
                 if self.start_gshift(session, plan, button) {
+                    return;
+                }
+                // The spotlight trigger fires on the press edge, so a hold can
+                // adjust while it is held. Claim it before the ordinary click
+                // projection: its Click slot is the toggle, which must not also
+                // run as a plain click.
+                if self.start_spotlight(session, plan, button) {
                     return;
                 }
                 // A raw-XY gesture source owns its click/swipe map; its physical
@@ -260,8 +282,18 @@ impl InputDispatcher {
                 if self.end_gshift(session, button) {
                     return;
                 }
+                if self.end_spotlight(session, button) {
+                    return;
+                }
                 self.outputs.actions.try_hidpp_button_up(session, button);
                 self.held_presses.end(session, button);
+            }
+            CapturedInput::RawMotion { button, dx, dy } => {
+                // Continuous spotlight adjustment. Only a claimed trigger hold
+                // produces motion here, so an unclaimed sample is stray.
+                if self.spotlight_triggers.contains(&(session.clone(), button)) {
+                    self.outputs.spotlight.adjust(dx, dy);
+                }
             }
             CapturedInput::ButtonPulse(button) => self.dispatch_button_pulse(session, plan, button),
             CapturedInput::Scroll {
@@ -289,6 +321,43 @@ impl InputDispatcher {
                 unreachable!("the session's forwarder records diverted buttons instead")
             }
         }
+    }
+
+    /// Claim `button` as the spotlight trigger when its Click slot is bound to
+    /// [`Action::ToggleSpotlight`], and toggle the spotlight on the press edge.
+    /// Returns `true` when the press was claimed (the caller suppresses the
+    /// button's own click/gesture dispatch for this hold).
+    fn start_spotlight(
+        &mut self,
+        session: &HidppSessionId,
+        plan: &DispatchPlan,
+        button: ButtonId,
+    ) -> bool {
+        let click_slot = plan
+            .gesture_bindings
+            .get(&button)
+            .or_else(|| plan.side_gesture_bindings.get(&button))
+            .and_then(|map| map.get(&GestureDirection::Click));
+        if !SpotlightController::is_trigger(click_slot) {
+            return false;
+        }
+        debug!(key = session.device_key(), %button, "spotlight trigger pressed");
+        self.outputs.spotlight.press();
+        self.spotlight_triggers.insert((session.clone(), button));
+        true
+    }
+
+    /// End a claimed spotlight-trigger hold: commit any adjustment and release
+    /// the claim. Returns `true` when `button` was a claimed trigger.
+    fn end_spotlight(&mut self, session: &HidppSessionId, button: ButtonId) -> bool {
+        if !self.spotlight_triggers.remove(&(session.clone(), button)) {
+            return false;
+        }
+        debug!(key = session.device_key(), %button, "spotlight trigger released");
+        // The controller queues an adjusted session's values on its commit
+        // channel; the lifecycle loop persists them off this thread.
+        self.outputs.spotlight.release();
+        true
     }
 
     /// A firmware-reported tap with no hold, such as the thumb-wheel touch
