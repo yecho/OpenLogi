@@ -453,7 +453,9 @@ mod tests {
     }
 
     /// Gesture mode and wheel hold resolve defaults without a layout, which
-    /// is right only while no G-series button offers them.
+    /// is right only while no G-series button offers them. Spotlight
+    /// eligibility is a *plain-binding* concern, asserted separately by
+    /// [`supports_spotlight`](ButtonId::supports_spotlight).
     #[test]
     fn g_buttons_offer_neither_gesture_mode_nor_wheel_hold() {
         for button in ButtonId::G_BUTTONS {

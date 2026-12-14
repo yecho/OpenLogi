@@ -649,6 +649,28 @@ fn gesture_mode_includes_middle_click_but_excludes_primary_clicks_and_wheel_moti
 }
 
 #[test]
+fn spotlight_is_eligible_on_hidpp_gesture_sources_and_g_buttons_only() {
+    // HID++ raw-XY sources deliver the runtime adjust natively; G-series
+    // spy buttons deliver the toggle but not the adjust (freeze path).
+    // Everything else stays single-action.
+    for button in ButtonId::ALL {
+        let expected = button.is_hidpp_gesture_source();
+        assert_eq!(
+            button.supports_spotlight(),
+            expected,
+            "{button:?} outside the G set"
+        );
+    }
+    for button in ButtonId::G_BUTTONS {
+        assert!(button.supports_spotlight(), "{button:?}");
+        // The G set is spotlight-eligible but not gesture-mode eligible:
+        // spy reports carry no motion, so a direction map would configure
+        // invisibly.
+        assert!(!button.supports_gesture_mode(), "{button:?}");
+    }
+}
+
+#[test]
 fn wheel_tilt_defaults_to_the_scroll_its_firmware_already_does() {
     // The seed has to match the native behavior on both sides: the capture
     // plan diverts a control only when its binding leaves the default, so any

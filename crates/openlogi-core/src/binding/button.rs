@@ -219,6 +219,18 @@ impl ButtonId {
         self.is_os_hook_gesture_source() || self.is_hidpp_gesture_source()
     }
 
+    /// Whether this button may carry `ToggleSpotlight` as a *plain single
+    /// binding*. HID++ gesture sources (raw-XY divert) deliver the runtime
+    /// radius/dim adjust natively; G-series buttons (spy-captured, press-only)
+    /// deliver the toggle but not the adjust — the freeze-and-suppress path
+    /// handles that. Deliberately **not** folded into
+    /// [`Self::supports_gesture_mode`]: gesture mode means direction maps,
+    /// and spy reports can never produce a swipe.
+    #[must_use]
+    pub fn supports_spotlight(self) -> bool {
+        self.is_hidpp_gesture_source() || Self::G_BUTTONS.contains(&self)
+    }
+
     /// The persisted name of every mouse button. Both directions of the
     /// string form read this one table; `unit_name` is a match without a
     /// wildcard over the unit variants, so a new variant that is missing here
