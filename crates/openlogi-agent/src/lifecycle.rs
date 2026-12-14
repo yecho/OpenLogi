@@ -717,6 +717,8 @@ impl Running {
             self.inputs.scroll_input.clone(),
             Arc::clone(&self.event_monitor),
             self.shared.flow.input(),
+            self.spotlight.clone(),
+            self.shared.spotlight_freeze.clone(),
         )
     }
 
