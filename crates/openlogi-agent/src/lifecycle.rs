@@ -238,6 +238,8 @@ impl Wanted {
             event_monitor,
             inputs,
             backlight_overlay,
+            spotlight,
+            spotlight_commits,
             ring_haptics,
             demand,
         } = core;
@@ -253,6 +255,8 @@ impl Wanted {
                 event_monitor,
                 inputs,
                 backlight_overlay,
+                spotlight,
+                spotlight_commits,
                 ring_haptics,
                 signals,
                 shutdown_requests,
@@ -281,6 +285,10 @@ struct Running {
     event_monitor: Arc<EventMonitor>,
     inputs: InputServices,
     backlight_overlay: BacklightOverlayManager,
+    spotlight: openlogi_agent_core::spotlight::SpotlightController,
+    /// Committed spotlight values awaiting persistence, drained in the select
+    /// loop, which owns the orchestrator and adopts the written config.
+    spotlight_commits: tokio::sync::mpsc::UnboundedReceiver<openlogi_core::config::SpotlightConfig>,
     ring_haptics: server::RingHapticPlayer,
     signals: ShutdownSignals,
     shutdown_requests: ShutdownRequests,
@@ -352,6 +360,9 @@ impl Armed {
                             .turn_keypad_page(device_key.as_deref(), turn);
                     }
                 },
+                Some(config) = running.spotlight_commits.recv() => {
+                    running.persist_spotlight(config).await;
+                }
                 Ok(()) = ring.changed() => {
                     running.apply_held_pointer().await;
                 }
@@ -626,6 +637,29 @@ impl Running {
         }
     }
 
+    /// Persist a runtime-adjusted spotlight session: write `[spotlight]` to
+    /// `config.toml` off the async executor, then adopt the written config so
+    /// the orchestrator and the controller seed the next session from it. The
+    /// GUI reconciles the external edit on its next save (its save returns
+    /// `FileChangedAfterSave`, which re-reads the file), so the adjusted values
+    /// are never clobbered.
+    async fn persist_spotlight(&self, spotlight: openlogi_core::config::SpotlightConfig) {
+        // The write is a blocking file operation; keep it off the executor.
+        let written = tokio::task::spawn_blocking(move || {
+            openlogi_agent_core::spotlight::persist_spotlight(spotlight)
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(config) = written else {
+            return;
+        };
+        // Adopt the written config: the orchestrator republishes its derived
+        // maps, and the controller seeds the next session from the saved values.
+        self.orchestrator.lock().await.reload_config(config.clone());
+        self.spotlight.adopt_config(config.spotlight);
+    }
+
     /// Fold one Accessibility-grant change into the hook, then publish the
     /// permission and the hook state it produced as one generation — no
     /// observation can claim the hook is installed without the permission it
@@ -733,8 +767,11 @@ impl Running {
         // The agent stays — at startup, or after a replacement that did not
         // happen — so ring sessions arm the haptic engine again.
         self.ring_haptics.resume();
-        self.hidpp_watchers =
-            WatcherFleet::Running(startup::spawn_hidpp_watchers(&self.shared, &self.inputs));
+        self.hidpp_watchers = WatcherFleet::Running(startup::spawn_hidpp_watchers(
+            &self.shared,
+            &self.inputs,
+            &self.spotlight,
+        ));
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

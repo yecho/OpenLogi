@@ -17,6 +17,7 @@ use openlogi_agent_core::observable::ObservableState;
 use openlogi_agent_core::orchestrator::{Orchestrator, SharedHandles};
 use openlogi_agent_core::runtime::scroll::{ScrollInputHandle, ScrollRuntime};
 use openlogi_agent_core::runtime::{ActionDispatcher, ActionRequest, ActionRuntime};
+use openlogi_agent_core::spotlight::SpotlightController;
 use openlogi_agent_core::watchers::shutdown::{StopOutcome, WatcherHandle};
 use openlogi_agent_core::watchers::{self, gesture::GestureOutputs};
 use openlogi_core::config::Config;
@@ -37,6 +38,11 @@ pub(crate) struct Core {
     pub(crate) event_monitor: Arc<EventMonitor>,
     pub(crate) inputs: InputServices,
     pub(crate) backlight_overlay: BacklightOverlayManager,
+    pub(crate) spotlight: SpotlightController,
+    /// Committed spotlight values awaiting persistence, drained by the
+    /// lifecycle loop, which owns the orchestrator and adopts the written config.
+    pub(crate) spotlight_commits:
+        tokio::sync::mpsc::UnboundedReceiver<openlogi_core::config::SpotlightConfig>,
     pub(crate) ring_haptics: server::RingHapticPlayer,
     /// Client declarations forwarded by the IPC server — the dormancy gate's
     /// demand channel. It buffers, so a declaration that lands before the
@@ -55,6 +61,7 @@ pub(crate) async fn bootstrap(config: Config) -> Option<Core> {
     let observable = Arc::new(ObservableState::new(env!("CARGO_PKG_VERSION").to_string()));
     #[cfg(target_os = "macos")]
     seed_permission_facts(&observable);
+    let spotlight_config = config.spotlight.clone();
     let orchestrator = Arc::new(Mutex::new(Orchestrator::new(
         config,
         Arc::clone(&observable),
@@ -62,6 +69,7 @@ pub(crate) async fn bootstrap(config: Config) -> Option<Core> {
     let shared = orchestrator.lock().await.shared();
     let inputs = InputServices::start(&shared)?;
     let backlight_overlay = BacklightOverlayManager::default();
+    let (spotlight, spotlight_commits) = SpotlightController::new_with_commits(spotlight_config);
 
     // Shared between the hook callback (which mirrors events into it) and
     // the IPC server (which the GUI polls); the janitor turns it back off.
@@ -82,6 +90,7 @@ pub(crate) async fn bootstrap(config: Config) -> Option<Core> {
         Arc::clone(&event_monitor),
         &inputs,
         backlight_overlay.clone(),
+        spotlight.clone(),
     );
     Some(Core {
         orchestrator,
@@ -90,11 +99,17 @@ pub(crate) async fn bootstrap(config: Config) -> Option<Core> {
         event_monitor,
         inputs,
         backlight_overlay,
+        spotlight,
+        spotlight_commits,
         ring_haptics,
         demand,
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the IPC server needs the full orchestrator/shared/state/services set"
+)]
 fn spawn_ipc_server(
     orchestrator: Arc<Mutex<Orchestrator>>,
     shared: &SharedHandles,
@@ -103,6 +118,7 @@ fn spawn_ipc_server(
     event_monitor: Arc<EventMonitor>,
     inputs: &InputServices,
     backlight_overlay: BacklightOverlayManager,
+    spotlight: SpotlightController,
 ) -> (
     server::RingHapticPlayer,
     tokio::sync::mpsc::UnboundedReceiver<openlogi_ipc::ClientKind>,
@@ -116,6 +132,7 @@ fn spawn_ipc_server(
         Arc::clone(&inputs.ring),
         inputs.dispatcher.clone(),
         backlight_overlay,
+        spotlight,
     );
     let ring_haptics = server.ring_haptics.clone();
     tokio::spawn(server::run(server));
@@ -202,6 +219,7 @@ impl HidppWatcherHandles {
 pub(crate) fn spawn_hidpp_watchers(
     shared: &SharedHandles,
     inputs: &InputServices,
+    spotlight: &SpotlightController,
 ) -> HidppWatcherHandles {
     let gesture = watchers::gesture::spawn(
         &shared.capture_plans,
@@ -210,6 +228,7 @@ pub(crate) fn spawn_hidpp_watchers(
             inputs.dispatcher.clone(),
             inputs.scroll_input.clone(),
             shared.hook_maps.clone(),
+            spotlight.clone(),
         ),
     );
     let host_switch = watchers::host_switch::spawn(

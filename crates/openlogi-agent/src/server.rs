@@ -18,6 +18,7 @@ use openlogi_agent_core::event_monitor::SharedEventMonitor;
 use openlogi_agent_core::observable::ObservableState;
 use openlogi_agent_core::orchestrator::{self, Orchestrator, SharedHandles};
 use openlogi_agent_core::runtime::ActionDispatcher;
+use openlogi_agent_core::spotlight::SpotlightController;
 use openlogi_core::binding::ActionRingSlot;
 use openlogi_core::config::{ConfigFile, ConfigRevision, Lighting};
 use openlogi_core::device::DeviceInventory;
@@ -33,7 +34,7 @@ use openlogi_ipc::{
     BacklightObservation, ClientKind, ConfigReloadError, FlowIdentity, FlowPairTarget,
     FlowPairingCommandError, Generation, Identity, LockKeyObservation, MonitorEvent,
     NoticeObservation, Observation, PROTOCOL_VERSION, PairingCommandError, PairingFailure,
-    PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict,
+    PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict, SpotlightObservation,
 };
 use succession::Compat;
 
@@ -62,6 +63,7 @@ pub struct AgentServer {
     pub dispatcher: ActionDispatcher,
     pub ring_haptics: RingHapticPlayer,
     pub backlight_overlay: BacklightOverlayManager,
+    pub spotlight: SpotlightController,
     /// Forwards each connection's [`ClientKind`] declaration to the
     /// dormancy gate.
     pub demand: tokio::sync::mpsc::UnboundedSender<ClientKind>,
@@ -83,6 +85,7 @@ impl AgentServer {
         action_ring: Arc<ActionRingManager>,
         dispatcher: ActionDispatcher,
         backlight_overlay: BacklightOverlayManager,
+        spotlight: SpotlightController,
     ) -> (Self, tokio::sync::mpsc::UnboundedReceiver<ClientKind>) {
         let ring_haptics = RingHapticPlayer::spawn(shared.clone());
         let (demand, declarations) = tokio::sync::mpsc::unbounded_channel();
@@ -97,6 +100,7 @@ impl AgentServer {
                 dispatcher,
                 ring_haptics,
                 backlight_overlay,
+                spotlight,
                 demand,
             },
             declarations,
@@ -631,6 +635,10 @@ impl Agent for AgentServer {
         session_id: u64,
     ) -> Result<(), ActionRingCommandError> {
         self.action_ring.unhover(session_id)
+    }
+
+    async fn observe_spotlight(self, _: Context, since: Generation) -> SpotlightObservation {
+        self.spotlight.observe(since).await
     }
 }
 
