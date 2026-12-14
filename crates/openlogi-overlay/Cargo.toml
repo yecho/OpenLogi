@@ -22,6 +22,10 @@ openlogi-ui = { path = "../openlogi-ui" }
 anyhow = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
+# No Xcode on this machine: the `metal` toolchain compiler is absent, so the
+# default build-time shader compilation fails. Compile the shaders at runtime
+# through Metal's source compiler instead, as openlogi-desktop does.
+gpui-pre-apple = { package = "gpui-pre-apple", version = "=0.3.4", features = ["runtime_shaders"] }
 rust-i18n = "4"
 succession = "0.2"
 tarpc = { workspace = true }

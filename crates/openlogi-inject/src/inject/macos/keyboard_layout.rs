@@ -58,6 +58,20 @@ const NO_DEAD_KEYS: u32 = 1;
 /// `cmdKey` in the classic Event Manager modifier bits, shifted right by 8 as
 /// `UCKeyTranslate` takes them.
 const MOD_COMMAND: u32 = 0x01;
+/// `shiftKey` / `optionKey` / `controlKey` in the same classic bits.
+pub(super) const MOD_SHIFT: u32 = 0x02;
+pub(super) const MOD_OPTION: u32 = 0x08;
+pub(super) const MOD_CONTROL: u32 = 0x10;
+
+/// The key that types `target` while `modifier_key_state` (classic Event
+/// Manager bits) is held under the active layout, or `None`.
+///
+/// The general form of [`layout_key`]: a remapped shortcut character can sit
+/// behind the remapped chord's own non-Command modifiers — German types `[`
+/// only with Option — and resolving it under Command alone finds no key.
+pub(super) fn layout_key_with(target: char, modifier_key_state: u32) -> Option<u16> {
+    current_layout()?.key_for_with(target, modifier_key_state)
+}
 
 /// The key that types `target` with neither Shift nor Option under the active
 /// keyboard layout, or `None` when no key does or the layout cannot be read.
@@ -77,8 +91,11 @@ struct Layout {
 
 impl Layout {
     fn key_for(&self, target: char, command: bool) -> Option<u16> {
-        let modifiers = if command { MOD_COMMAND } else { 0 };
-        typing_keys().find(|&vk| self.types(vk, modifiers) == Some(target))
+        self.key_for_with(target, if command { MOD_COMMAND } else { 0 })
+    }
+
+    fn key_for_with(&self, target: char, modifier_key_state: u32) -> Option<u16> {
+        typing_keys().find(|&vk| self.types(vk, modifier_key_state) == Some(target))
     }
 
     /// The single character `vk` types with `modifiers` held.
@@ -213,6 +230,17 @@ mod tests {
         // AZERTY types 3 only with Shift, and a shortcut must not gain one.
         let french = installed("com.apple.keylayout.French");
         assert_eq!(french.key_for('3', true), None);
+    }
+
+    #[test]
+    fn german_bracket_has_no_plain_key_under_command() {
+        // The remapped-chord case: AppKit shows ⌘[ as ⌥⌘[ on German, and
+        // `[` types only through the ⌥i dead key. Under Command alone —
+        // the pre-fix lookup — no key types it, so the shortcut fallback
+        // must press the written US-position key under the remapped
+        // chord's modifiers, the way Logi Options+ does.
+        let german = installed("com.apple.keylayout.German");
+        assert_eq!(german.key_for('[', true), None);
     }
 
     #[test]

@@ -46,6 +46,11 @@ mod browser;
 mod dock;
 #[expect(
     unsafe_code,
+    reason = "IOHIDPostEvent key posting goes through deprecated IOKit FFI bindings"
+)]
+mod hid_post;
+#[expect(
+    unsafe_code,
     reason = "Text Input Source Services and UCKeyTranslate have no objc2 bindings"
 )]
 mod keyboard_layout;
@@ -84,7 +89,7 @@ mod virtual_keyboard;
 use app_services::symbol as app_services_symbol;
 pub(super) use browser::ax_browser_navigate;
 use dock::{app_expose, launchpad, mission_control, show_desktop};
-use keyboard_layout::layout_key;
+use keyboard_layout::{layout_key, layout_key_with};
 use keycode::hid_usage_to_macos;
 pub(super) use keycode::pressed_usage;
 use menu_shortcut::{MenuPress, MenuShortcut};
@@ -191,22 +196,65 @@ fn press_menu_shortcut(combo: &KeyCombo) {
     // The layout remaps the shortcut, so its written keys are another
     // shortcut here: press the remapped one, or nothing.
     let mut chars = shortcut.key.chars();
-    let Some(vk) = chars
-        .next()
-        .filter(|_| chars.next().is_none())
-        .and_then(|key| layout_key(key, shortcut.modifiers.command))
-    else {
+    let key = chars.next().filter(|_| chars.next().is_none());
+    let remapped = key.and_then(|ch| layout_key(ch, shortcut.modifiers.command));
+    // A remapped character can sit behind a dead key the layout only
+    // reaches with a modifier (German types `[` as ⌥i); the bare-layer
+    // lookup above rejects dead keys, so ask with the remapped chord's
+    // own modifiers held before giving up on it.
+    let remapped = remapped.or_else(|| {
+        key.and_then(|ch| layout_key_with(ch, event_manager_modifiers(shortcut.modifiers)))
+    });
+    let Some(vk) = remapped.or_else(|| written_key(combo)) else {
         tracing::debug!(
             ?shortcut,
             "no key types the remapped shortcut — nothing pressed"
         );
         return;
     };
+    let flags = modifier_flags(shortcut.modifiers);
     tracing::debug!(
         ?shortcut,
+        vk,
+        flags = format!("{:?}", flags),
         "no menu item shows the shortcut — pressing its remapped keys"
     );
-    post_key(vk, modifier_flags(shortcut.modifiers));
+    post_key(vk, flags);
+}
+
+/// The chord's written key — the US ANSI position of its character — as the
+/// last resort when the layout reaches the remapped character through no
+/// plain key. This is what Logi Options+ posts: the physical key where the
+/// written character sits, under the remapped chord's modifiers.
+fn written_key(combo: &KeyCombo) -> Option<u16> {
+    let usage = combo.key();
+    // The written key's own HID usage is its macOS position key — the
+    // physical key the written character sits on, which is what Logi
+    // Options+ posts. A character the usage table never moves keeps its
+    // layout lookup.
+    hid_usage_to_macos(usage.code())
+        .or_else(|| {
+            usage
+                .ascii_char()
+                .and_then(|ch| layout_key(ch, combo.has_command() || combo.has_super()))
+        })
+        .or_else(|| key_for(usage, combo.has_command() || combo.has_super()))
+}
+
+/// The remapped chord's non-Command modifiers as classic Event Manager
+/// bits, the form `UCKeyTranslate`'s modifier state takes.
+fn event_manager_modifiers(modifiers: menu_shortcut::Modifiers) -> u32 {
+    let mut bits = 0u32;
+    if modifiers.shift {
+        bits |= keyboard_layout::MOD_SHIFT;
+    }
+    if modifiers.option {
+        bits |= keyboard_layout::MOD_OPTION;
+    }
+    if modifiers.control {
+        bits |= keyboard_layout::MOD_CONTROL;
+    }
+    bits
 }
 
 fn modifier_flags(modifiers: menu_shortcut::Modifiers) -> CGEventFlags {
@@ -371,6 +419,11 @@ fn tag_synthetic(ev: &CGEvent) {
 /// keyboard ignores `flags`, because it already holds the modifier keys
 /// whose edges preceded this one.
 fn post_key_phase(vk: u16, flags: CGEventFlags, phase: KeyPhase) {
+    // Prefer the HID-kernel path (what Logi Options+ uses) so games that read
+    // raw HID reports — Dota 2's Source 2 renderer among them — see the edge.
+    if hid_post::post_key_edge(vk, phase == KeyPhase::Down) {
+        return;
+    }
     if !virtual_keyboard::edge(vk, phase) {
         post_cg_key_phase(vk, flags, phase);
     }
@@ -405,6 +458,11 @@ fn key_event(vk: u16, flags: CGEventFlags, phase: KeyPhase) -> Option<CGEvent> {
 /// `CGEvent`s a physical keyboard sends, with each modifier pressed and
 /// released as a key of its own (see [`symbolic_hotkey::post_keystroke`]).
 fn post_key(vk: u16, flags: CGEventFlags) {
+    // Prefer the HID-kernel path (what Logi Options+ uses) so games that read
+    // raw HID reports — Dota 2's Source 2 renderer among them — see the key.
+    if hid_post::tap(vk, flags) {
+        return;
+    }
     if !virtual_keyboard::tap(vk, flags) {
         symbolic_hotkey::post_keystroke(vk, flags);
     }

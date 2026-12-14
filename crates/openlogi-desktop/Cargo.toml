@@ -27,6 +27,7 @@ openlogi-permissions = { path = "../openlogi-permissions" }
 tarpc = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
+gpui-pre-apple = { package = "gpui-pre-apple", version = "=0.3.4", features = ["runtime_shaders"] }
 gpui-component = { workspace = true }
 gpui-base = { workspace = true }
 gpui-kit-assets = { workspace = true }

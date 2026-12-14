@@ -134,6 +134,16 @@ impl VirtualKeyboard {
             tracing::warn!("a virtual HID keyboard is already installed");
             return None;
         }
+        // Opt-out for environments where the device carries no TCC grant and
+        // its reports are silently discarded (RequiresTCCAuthorization=Yes,
+        // Privileged=No): synthesized keys fall back to CGEventPost.
+        if std::env::var_os("OPENLOGI_VIRTUAL_KEYBOARD").is_some_and(|v| v == "0") {
+            tracing::info!(
+                "OPENLOGI_VIRTUAL_KEYBOARD=0 — virtual HID keyboard disabled; \
+                 synthesized keys use CGEventPost"
+            );
+            return None;
+        }
         let Some(device) = Device::create(PRODUCT, REPORT_DESCRIPTOR) else {
             tracing::info!(
                 "virtual HID keyboard unavailable (no com.apple.developer.hid.virtual.device \
