@@ -175,11 +175,17 @@ macos = "com.google.Chrome"
 linux = ["google-chrome", "Google-chrome"]
 windows = "exe:chrome.exe"
 
-# Circular screen highlight (spotlight): dims the rest of the display around
-# a clear circle that follows the cursor. Bind a gesture button's Click (or a
-# plain single binding) to "ToggleSpotlight" to activate; while held, an
-# on-screen indicator shows edit mode and vertical motion adjusts radius while
-# horizontal motion adjusts dim strength. Adjusted values persist here.
+# Screen spotlight (rectangle highlight): dims the display around a clear shape
+# that follows the cursor. Bind a button to "ToggleSpotlight" to activate;
+# while held, an on-screen indicator shows edit mode, vertical motion adjusts
+# the rectangle's height and horizontal motion adjusts dim strength. Adjusted
+# values persist here.
+#
+# On HID++ gesture buttons (MX Master 3/4) the pointer stays put while the
+# button is held, so the rectangle follows the mouse's own motion report.
+# On G-series buttons and other HID devices that only report clicks, OpenLogi
+# freezes the pointer for the duration of the hold so the shape still tracks
+# your hand movement instead of jumping when you release.
 # [spotlight]
 # dim_strength = 0.75  # 0.25..=1.0 — the floor keeps the dim (and edit mode) visible
 # radius_px = 200      # 40..=2000
