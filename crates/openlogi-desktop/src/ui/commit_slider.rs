@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
 use gpui_component::slider::{SliderEvent, SliderState};
-use openlogi_core::config::{ThumbwheelSensitivity, VerticalScrollSensitivity};
+use openlogi_core::config::{DimStrength, RadiusPx, ThumbwheelSensitivity, VerticalScrollSensitivity};
 use openlogi_core::hid::{Dpi, PointerSpeed, SidetoneLevel, SmartShiftThreshold, TunableTorque};
 
 /// A value a slider thumb can rest on.
@@ -117,6 +117,28 @@ rounded_slider_unit!(
     TunableTorque,
     VerticalScrollSensitivity,
 );
+
+/// Spotlight radius rests on whole pixels.
+impl SliderUnit for RadiusPx {
+    fn to_slider(self) -> f32 {
+        self.into_inner() as f32
+    }
+
+    fn from_slider(raw: f32) -> Self {
+        Self::from_clamped(raw.round() as u32)
+    }
+}
+
+/// Dim strength rests on its 0.25–1.0 multiplier.
+impl SliderUnit for DimStrength {
+    fn to_slider(self) -> f32 {
+        self.into_inner()
+    }
+
+    fn from_slider(raw: f32) -> Self {
+        Self::from_clamped(raw)
+    }
+}
 
 /// The bounds and step of one slider.
 #[derive(Debug, Clone, Copy, PartialEq)]

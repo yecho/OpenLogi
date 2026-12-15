@@ -10,13 +10,17 @@
 //! full `Action` vocabulary three times.
 //!
 //! [`Shortcut`], [`MediaKey`], and [`NativeAction`] are semantic, not
-//! mechanical: the same named shortcut is not the same chord on every OS
-//! (`BrowserBack` is ⌘\[ on macOS, Alt+Left on Linux, and a dedicated
-//! virtual key with no modifier on Windows), so each backend owns its own
-//! lookup table from these enums to its platform's key/API. The
-//! exhaustiveness check on those enums is what keeps all three backends
-//! honest when a variant is added — a backend that forgets a case fails to
-//! compile rather than silently no-op-ing.
+//! mechanical: the same named shortcut is not the same chord on every OS, so
+//! each backend owns its own lookup table from these enums to its platform's
+//! key/API. The exhaustiveness check on those enums is what keeps all three
+//! backends honest when a variant is added — a backend that forgets a case
+//! fails to compile rather than silently no-op-ing.
+//!
+//! Browser history is *not* a shortcut and must not become one. The mouse's
+//! own extra buttons are "back" and "forward" to every browser and most other
+//! apps, so `BrowserBack`/`BrowserForward` lower to the same
+//! [`Effect::Click`] as `MouseBack`/`MouseForward` — one mechanism decision,
+//! owned here, instead of a `⌘\[` / `Alt+Left` chord each backend re-derived.
 
 use super::action::{Action, WorkflowStep};
 use super::key_combo::KeyCombo;
@@ -29,7 +33,8 @@ use super::key_combo::KeyCombo;
 pub enum Effect<'a> {
     /// Suppress the input entirely: no OS event at all.
     None,
-    /// Synthesise a physical mouse button click.
+    /// Synthesise a physical mouse button click. The extra buttons carry the
+    /// history-navigation meaning every browser already assigns them.
     Click(MouseButton),
     /// Fire a named shortcut. Each backend maps this to its own platform
     /// chord (or, for the rare shortcut with no chord at all on some OS, a
@@ -100,7 +105,7 @@ pub enum MouseButton {
 ///
 /// Each backend owns a `Shortcut -> KeyCombo` table (plus, for the couple of
 /// shortcuts a given OS has no ordinary chord for, a small override) rather
-/// than sharing one table — see the per-backend `combo`/`press_shortcut`.
+/// than sharing one table — see the per-backend `combo` table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::VariantArray)]
 pub enum Shortcut {
     /// Copy the selection.
@@ -119,10 +124,6 @@ pub enum Shortcut {
     Find,
     /// Save the current document.
     Save,
-    /// Navigate backward in browser history.
-    BrowserBack,
-    /// Navigate forward in browser history.
-    BrowserForward,
     /// Open a new tab.
     NewTab,
     /// Close the current tab.
@@ -226,8 +227,11 @@ impl Action {
             Action::LeftClick => Effect::Click(MouseButton::Left),
             Action::RightClick => Effect::Click(MouseButton::Right),
             Action::MiddleClick => Effect::Click(MouseButton::Middle),
-            Action::MouseBack => Effect::Click(MouseButton::Back),
-            Action::MouseForward => Effect::Click(MouseButton::Forward),
+            // The intent-named spelling and the navigation spelling press the
+            // same button: the extra buttons already carry the history meaning
+            // every browser assigns them.
+            Action::MouseBack | Action::BrowserBack => Effect::Click(MouseButton::Back),
+            Action::MouseForward | Action::BrowserForward => Effect::Click(MouseButton::Forward),
 
             Action::Copy => Effect::Shortcut(Shortcut::Copy),
             Action::Paste => Effect::Shortcut(Shortcut::Paste),
@@ -238,8 +242,6 @@ impl Action {
             Action::Find => Effect::Shortcut(Shortcut::Find),
             Action::Save => Effect::Shortcut(Shortcut::Save),
 
-            Action::BrowserBack => Effect::Shortcut(Shortcut::BrowserBack),
-            Action::BrowserForward => Effect::Shortcut(Shortcut::BrowserForward),
             Action::NewTab => Effect::Shortcut(Shortcut::NewTab),
             Action::CloseTab => Effect::Shortcut(Shortcut::CloseTab),
             Action::ReopenTab => Effect::Shortcut(Shortcut::ReopenTab),

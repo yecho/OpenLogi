@@ -491,6 +491,18 @@ impl AppState {
     pub fn config_summary(&self) -> (u32, usize) {
         (self.config.schema_version, self.config.devices.len())
     }
+
+    /// Read the current config (for display purposes).
+    #[must_use]
+    pub fn config_current(&self) -> &Config {
+        self.config.current()
+    }
+
+    /// Edit the config and mark it dirty for persistence.
+    pub fn config_edit(&mut self, edit: impl FnOnce(&mut Config)) {
+        self.config.edit(edit);
+    }
+
     /// All devices in deterministic gallery order.
     #[must_use]
     pub fn devices(&self) -> &[DeviceRecord] {

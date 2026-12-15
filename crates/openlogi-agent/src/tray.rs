@@ -289,9 +289,6 @@ pub fn run_app_loop(
 
     let gate = ActivityGate::new(device_io_signal);
     let _session = install_session_observer(Arc::clone(&gate));
-    // Before `run()`: AppKit remaps the probes for the keyboard layout only
-    // once the loop has turned with them in the main menu.
-    openlogi_inject::prepare_menu_shortcuts(mtm);
     // `TRAY` keeps the status item (which retains its menu) and the target
     // the menu items only weakly reference alive past `run()`.
     if show_in_menu_bar {

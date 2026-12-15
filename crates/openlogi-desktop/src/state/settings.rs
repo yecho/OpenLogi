@@ -330,6 +330,29 @@ impl AppState {
         StateEvent::SettingsChanged.into()
     }
 
+    /// Persist the spotlight radius and dim strength. The agent reads these on
+    /// config reload and updates the overlay accordingly.
+    pub fn commit_spotlight_radius(&mut self, radius: openlogi_core::config::RadiusPx) -> StateEvents {
+        if self.config.spotlight.radius_px == radius {
+            return StateEvent::SettingsChanged.into();
+        }
+        self.config
+            .edit(|config| config.spotlight.radius_px = radius);
+        self.persist_and_reload("spotlight radius");
+        StateEvent::SettingsChanged.into()
+    }
+
+    /// Persist the spotlight dim strength. See [`commit_spotlight_radius`].
+    pub fn commit_spotlight_dim(&mut self, dim: openlogi_core::config::DimStrength) -> StateEvents {
+        if self.config.spotlight.dim_strength == dim {
+            return StateEvent::SettingsChanged.into();
+        }
+        self.config
+            .edit(|config| config.spotlight.dim_strength = dim);
+        self.persist_and_reload("spotlight dim strength");
+        StateEvent::SettingsChanged.into()
+    }
+
     /// The effective momentum-scrolling settings for `key` (its per-device
     /// override, else the app-wide default).
     #[must_use]

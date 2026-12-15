@@ -90,6 +90,8 @@ enum DetailTab {
     Light,
     /// Headset audio — sidetone.
     Audio,
+    /// Spotlight appearance (global, not per-device).
+    Spotlight,
     /// Device info and configuration.
     Device,
 }
@@ -191,6 +193,8 @@ impl DetailTab {
         if caps.sidetone {
             tabs.push(Self::Audio);
         }
+        // Spotlight is a global feature, shown for all devices.
+        tabs.push(Self::Spotlight);
         tabs.push(Self::Device);
         tabs
     }
@@ -212,6 +216,7 @@ impl DetailTab {
             Self::Lighting | Self::Light => tr!("device.lighting"),
             Self::Camera => tr!("camera.camera"),
             Self::Audio => tr!("device.audio"),
+            Self::Spotlight => tr!("device.spotlight"),
             Self::Device => tr!("device.device"),
         }
     }
@@ -233,6 +238,7 @@ pub struct AppView {
     camera_controls: Entity<CameraControlsPanel>,
     light_panel: Entity<LightPanel>,
     audio_panel: Entity<AudioPanel>,
+    spotlight_panel: Entity<crate::features::spotlight::SpotlightPanel>,
     profile_icons: ProfileIconCache,
     app_catalog: Entity<AppCatalogPicker>,
     /// Redraw the profile picker after discovery, filtering, or expansion changes.
@@ -318,6 +324,7 @@ impl AppView {
         let camera_controls = cx.new(CameraControlsPanel::new);
         let light_panel = cx.new(LightPanel::new);
         let audio_panel = cx.new(AudioPanel::new);
+        let spotlight_panel = cx.new(crate::features::spotlight::SpotlightPanel::new);
         let profile_icons = ProfileIconCache::default();
         let app_catalog = cx.new(|cx| AppCatalogPicker::new(profile_icons.clone(), window, cx));
         let app_catalog_obs = cx.observe(&app_catalog, |_, _, cx| cx.notify());
@@ -342,6 +349,7 @@ impl AppView {
             camera_controls,
             light_panel,
             audio_panel,
+            spotlight_panel,
             profile_icons,
             app_catalog,
             _app_catalog_obs: app_catalog_obs,
@@ -745,6 +753,7 @@ impl AppView {
                         camera_controls: &self.camera_controls,
                         light_panel: &self.light_panel,
                         audio_panel: &self.audio_panel,
+                        spotlight_panel: &self.spotlight_panel,
                     },
                     &self.profile_icons,
                     &self.app_catalog,

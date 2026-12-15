@@ -88,8 +88,6 @@ fn combo(shortcut: Shortcut) -> KeyCombo {
         Shortcut::SelectAll => "Ctrl+A",
         Shortcut::Find => "Ctrl+F",
         Shortcut::Save => "Ctrl+S",
-        Shortcut::BrowserBack => "Alt+Left",
-        Shortcut::BrowserForward => "Alt+Right",
         Shortcut::NewTab => "Ctrl+T",
         Shortcut::CloseTab => "Ctrl+W",
         Shortcut::ReopenTab => "Ctrl+Shift+T",
@@ -1279,13 +1277,12 @@ mod tests {
 
     /// Pin a handful of representative `Shortcut -> KeyCombo` rows so an
     /// edit to the table can't silently change what Ctrl+C sends.
-    /// `BrowserBack` and `Redo` differ from macOS/Windows by design (see
-    /// the module doc on `combo`), so each backend pins its own rows.
+    /// `Redo` differs from macOS/Windows by design (see the module doc on
+    /// `combo`), so each backend pins its own rows.
     #[test]
     fn combo_table_pins_representative_shortcuts() {
         assert_eq!(combo(Shortcut::Copy).rendered_label(), "Ctrl+C");
         assert_eq!(combo(Shortcut::Redo).rendered_label(), "Ctrl+Shift+Z");
-        assert_eq!(combo(Shortcut::BrowserBack).rendered_label(), "Alt+Left");
         assert_eq!(combo(Shortcut::NextTab).rendered_label(), "Ctrl+Tab");
         // hid_usage_to_linux must actually resolve every table entry, or a
         // `Shortcut` silently no-ops instead of pressing anything (see

@@ -47,8 +47,6 @@ const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12;
 const VK_LWIN: u16 = 0x5B;
 const VK_SNAPSHOT: u16 = 0x2C;
-const VK_BROWSER_BACK: u16 = 0xA6;
-const VK_BROWSER_FORWARD: u16 = 0xA7;
 const VK_VOLUME_MUTE: u16 = 0xAD;
 const VK_VOLUME_DOWN: u16 = 0xAE;
 const VK_VOLUME_UP: u16 = 0xAF;
@@ -176,7 +174,7 @@ pub(super) fn execute(action: &Action) {
     match action.effect() {
         Effect::None => {}
         Effect::Click(button) => post_click(button),
-        Effect::Shortcut(shortcut) => press_shortcut(shortcut),
+        Effect::Shortcut(shortcut) => press_combo(&combo(shortcut)),
         Effect::Key(combo) | Effect::HeldKey(combo) => press_combo(combo),
         Effect::Scroll { dx, dy } => dispatch_scroll(dx, dy),
         Effect::Media(key) => dispatch_media(key),
@@ -192,20 +190,13 @@ pub(super) fn execute(action: &Action) {
     }
 }
 
-/// The Windows chord for a named [`Shortcut`], or the raw virtual key to
-/// post with no modifier when Windows has no chord-shaped representation
-/// for it at all.
+/// The Windows chord for a named [`Shortcut`].
 ///
-/// `BrowserBack`/`BrowserForward` are Windows' one exception: they fire a
-/// dedicated virtual key (`VK_BROWSER_BACK`/`_FORWARD`) with no modifier,
-/// which isn't a USB HID keyboard usage and so has no [`KeyCombo`]
-/// representation — unlike on macOS/Linux, where the same shortcuts are
-/// ordinary modifier+key chords. [`press_shortcut`] posts the `Err` case
-/// directly instead of routing it through [`press_combo`].
-fn combo(shortcut: Shortcut) -> Result<KeyCombo, u16> {
+/// Browser history is not in this table: `BrowserBack`/`BrowserForward` press
+/// the dedicated extra mouse buttons through [`Effect::Click`], which every
+/// browser binds natively.
+fn combo(shortcut: Shortcut) -> KeyCombo {
     let text = match shortcut {
-        Shortcut::BrowserBack => return Err(VK_BROWSER_BACK),
-        Shortcut::BrowserForward => return Err(VK_BROWSER_FORWARD),
         Shortcut::Copy => "Ctrl+C",
         Shortcut::Paste => "Ctrl+V",
         Shortcut::Cut => "Ctrl+X",
@@ -223,14 +214,7 @@ fn combo(shortcut: Shortcut) -> Result<KeyCombo, u16> {
         Shortcut::PrevTab => "Ctrl+Shift+Tab",
         Shortcut::ReloadPage => "Ctrl+R",
     };
-    Ok(super::parse_shortcut(text))
-}
-
-fn press_shortcut(shortcut: Shortcut) {
-    match combo(shortcut) {
-        Ok(combo) => press_combo(&combo),
-        Err(vk) => post_vk(vk, &[]),
-    }
+    super::parse_shortcut(text)
 }
 
 /// Dispatch a window-manager or power [`NativeAction`]. macOS window-manager
@@ -523,9 +507,9 @@ mod tests {
 
     use super::{
         ForegroundLayout, HeldKey, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, Key, VK_BROWSER_BACK, VK_BROWSER_FORWARD,
-        VK_DELETE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_NEXT, VK_PRIOR,
-        VK_RIGHT, VK_SHIFT, VK_UP, combo, held_key, is_extended_key, key_input, send_inputs,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, Key, VK_DELETE, VK_DOWN, VK_END, VK_HOME,
+        VK_INSERT, VK_LEFT, VK_LWIN, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_SHIFT, VK_UP, combo, held_key,
+        is_extended_key, key_input, send_inputs,
     };
 
     fn usage(label: &str) -> KeyboardUsage {
@@ -596,45 +580,20 @@ mod tests {
     /// Pin a handful of representative `Shortcut -> KeyCombo` rows so an
     /// edit to the table can't silently change what Ctrl+C sends.
     /// `Redo` differs from macOS/Linux by design (see the module doc on
-    /// `combo`), and `BrowserBack`/`BrowserForward` have no `KeyCombo`
-    /// representation on Windows at all — see `combo`'s doc.
+    /// `combo`).
     #[test]
     fn combo_table_pins_representative_shortcuts() {
-        assert_eq!(
-            combo(Shortcut::Copy)
-                .unwrap_or_else(|vk| panic!("Copy should be a chord, not raw vk {vk:#x}"))
-                .rendered_label(),
-            "Ctrl+C"
-        );
-        assert_eq!(
-            combo(Shortcut::Redo)
-                .unwrap_or_else(|vk| panic!("Redo should be a chord, not raw vk {vk:#x}"))
-                .rendered_label(),
-            "Ctrl+Y"
-        );
-        assert_eq!(
-            combo(Shortcut::NextTab)
-                .unwrap_or_else(|vk| panic!("NextTab should be a chord, not raw vk {vk:#x}"))
-                .rendered_label(),
-            "Ctrl+Tab"
-        );
-        assert_eq!(combo(Shortcut::BrowserBack), Err(VK_BROWSER_BACK));
-        assert_eq!(combo(Shortcut::BrowserForward), Err(VK_BROWSER_FORWARD));
-        // Every chord-shaped row must actually resolve through
-        // hid_usage_to_windows, or a `Shortcut` silently no-ops instead of
-        // pressing anything (see `press_combo`'s warn-and-drop
-        // path). Iterates `Shortcut::ALL` rather than a hand-copied list,
-        // so a newly added `Shortcut` variant is checked here
-        // automatically instead of depending on someone remembering to
-        // extend a second, independent list. The two raw-vk exceptions
-        // (pinned individually above) are skipped here, not silently
-        // missed: `combo`'s own match already forces every `Shortcut`
-        // variant to be classified as one or the other.
+        assert_eq!(combo(Shortcut::Copy).rendered_label(), "Ctrl+C");
+        assert_eq!(combo(Shortcut::Redo).rendered_label(), "Ctrl+Y");
+        assert_eq!(combo(Shortcut::NextTab).rendered_label(), "Ctrl+Tab");
+        // Every row must actually resolve through hid_usage_to_windows, or
+        // a `Shortcut` silently no-ops instead of pressing anything (see
+        // `press_combo`'s warn-and-drop path). Iterates `Shortcut::ALL`
+        // rather than a hand-copied list, so a newly added `Shortcut`
+        // variant is checked here automatically instead of depending on
+        // someone remembering to extend a second, independent list.
         for &shortcut in Shortcut::ALL {
-            let Ok(chord) = combo(shortcut) else {
-                continue;
-            };
-            let key = chord.key().code();
+            let key = combo(shortcut).key().code();
             assert!(
                 super::super::hid_usage_to_windows(key).is_some(),
                 "{shortcut:?} table entry has no Windows virtual-key mapping"
