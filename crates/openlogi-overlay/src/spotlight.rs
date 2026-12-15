@@ -6,29 +6,24 @@
 //! ([`openlogi_ipc::SpotlightObservation`]); this module draws it. While the
 //! trigger is held (`adjusting`), an edit-mode indicator near the circle shows
 //! which motion changes what, so the user is never configuring an invisible
-//! spotlight. The window never takes focus and never intercepts a click
-//! (macOS: `setIgnoresMouseEvents`), so the app underneath stays fully usable
-//! while the spotlight is up.
+//! spotlight. The window never takes focus; its bands are non-interactive, so
+//! a click falls through to the app underneath and the spotlight stays fully
+//! usable while it is up.
 //!
-//! Performance: the window covers one display and redraws only when the cursor
-//! has actually moved (≥1px) or the observation changed. The cursor is polled
-//! from a ~16ms GPUI timer; [`openlogi_hook::cursor_position`] is a permission-
-//! free CoreGraphics read, so no event tap is installed.
-
-use std::time::Duration;
+//! Performance: the window covers one display and follows the pointer from real
+//! `MouseMoveEvent`s (the GPUI PopUp window installs an always-active move
+//! tracking area, so it hears moves even while inactive). It redraws only when
+//! the cursor has actually moved (≥1px) or the observation changed — never on a
+//! fixed timer, and without polling CoreGraphics.
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Div, IntoElement, ParentElement,
-    Pixels, Point, Render, Size, Styled, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, div, point, px,
+    AnyWindowHandle, App, AppContext, Bounds, Context, Div, InteractiveElement, IntoElement,
+    MouseMoveEvent, ParentElement, Pixels, Point, Render, Size, Styled, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, point,
+    px,
 };
 use openlogi_ipc::SpotlightObservation;
 use tracing::warn;
-
-/// How often the spotlight re-reads the cursor while it is up. ~60Hz without
-/// pinning a core: the read is cheap and the window only redraws on real
-/// movement.
-const POLL_PERIOD: Duration = Duration::from_millis(16);
 
 /// Identifies the spotlight window to the platform.
 pub(crate) const SPOTLIGHT_APP_ID: &str = "openlogi-spotlight";
@@ -64,41 +59,6 @@ impl SpotlightView {
         self.observation = observation;
     }
 
-    /// Start polling the cursor for the life of this view. The task holds a
-    /// weak handle and ends when the view is dropped (its window closes), so no
-    /// handle needs cancelling.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "native cursor coordinates are screen-sized and exactly usable as GPUI f32 pixels"
-    )]
-    fn start_cursor_poll(origin_x: f64, origin_y: f64, cx: &mut Context<Self>) {
-        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
-            loop {
-                cx.background_executor().timer(POLL_PERIOD).await;
-                let Some(global) = openlogi_hook::cursor_position() else {
-                    continue;
-                };
-                let local = point(
-                    px((global.x - origin_x) as f32),
-                    px((global.y - origin_y) as f32),
-                );
-                // The view lives in the window the task was started from; the
-                // weak handle is dropped when that window closes, ending the loop.
-                if this
-                    .update(cx, |view, cx| {
-                        if view.move_cursor(local) {
-                            cx.notify();
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
     /// Record a cursor move in display-local pixels. Returns whether the draw
     /// changed enough to warrant a repaint (≥1px on either axis).
     fn move_cursor(&mut self, cursor: Point<Pixels>) -> bool {
@@ -118,7 +78,7 @@ impl SpotlightView {
 }
 
 impl Render for SpotlightView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Four dim bands around the clear circle. The circle itself is left
         // transparent (the window background), so nothing is painted over it.
         #[expect(
@@ -138,28 +98,39 @@ impl Render for SpotlightView {
         let top = (centre.y - radius).max(px(0.0));
         let bottom = (centre.y + radius).min(self.screen.height);
 
-        let mut root = div().size_full().relative().child(
-            // Top band: full width above the circle.
-            band(px(0.0), px(0.0), self.screen.width, top, dim)
-                .child(
-                    // Left of the circle, vertically aligned with it.
-                    band(px(0.0), top, left, bottom - top, dim),
-                )
-                .child(
-                    // Right of the circle, vertically aligned with it.
-                    band(right, top, self.screen.width - right, bottom - top, dim),
-                )
-                .child(
-                    // Bottom band: full width below the circle.
-                    band(
-                        px(0.0),
-                        bottom,
-                        self.screen.width,
-                        self.screen.height - bottom,
-                        dim,
+        let mut root = div()
+            .size_full()
+            .relative()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+                // `MouseMoveEvent::position` is already window-local, and the
+                // root spans the whole display, so every pointer position
+                // bubbles here. Repaint only on real (≥1px) movement.
+                if this.move_cursor(event.position) {
+                    cx.notify();
+                }
+            }))
+            .child(
+                // Top band: full width above the circle.
+                band(px(0.0), px(0.0), self.screen.width, top, dim)
+                    .child(
+                        // Left of the circle, vertically aligned with it.
+                        band(px(0.0), top, left, bottom - top, dim),
+                    )
+                    .child(
+                        // Right of the circle, vertically aligned with it.
+                        band(right, top, self.screen.width - right, bottom - top, dim),
+                    )
+                    .child(
+                        // Bottom band: full width below the circle.
+                        band(
+                            px(0.0),
+                            bottom,
+                            self.screen.width,
+                            self.screen.height - bottom,
+                            dim,
+                        ),
                     ),
-                ),
-        );
+            );
         if self.observation.adjusting {
             root = root.child(edit_indicator(centre, radius, self.screen));
         }
@@ -196,7 +167,7 @@ fn edit_indicator(centre: Point<Pixels>, radius: Pixels, screen: Size<Pixels>) -
         .child(
             div()
                 .whitespace_nowrap()
-                .child("\u{2195} up/down radius  \u{2194} left/right dim"),
+                .child("\u{2195} up/down size  \u{2194} left/right dim"),
         )
 }
 
@@ -268,8 +239,8 @@ pub(crate) fn present(cx: &mut App, observation: SpotlightObservation) {
         return;
     };
 
-    // The cursor task subtracts the display origin to get window-local
-    // coordinates; carry it as plain floats across the async boundary.
+    // The open-time seed is converted to window-local coordinates by
+    // subtracting the display origin.
     let origin_x = f64::from(origin.x.as_f32());
     let origin_y = f64::from(origin.y.as_f32());
     #[expect(
@@ -286,14 +257,7 @@ pub(crate) fn present(cx: &mut App, observation: SpotlightObservation) {
     match cx.open_window(options, |_window, cx| {
         cx.new(|_| SpotlightView::new(observation, size, seed))
     }) {
-        Ok(handle) => {
-            // Start the cursor poll from a `Context<Self>` (via the window
-            // handle), not from `&mut App`, so `cx.spawn` gives the two-arg
-            // `WeakEntity` closure that ends the loop when the window closes.
-            let _ = handle.update(cx, |_, _window, cx| {
-                SpotlightView::start_cursor_poll(origin_x, origin_y, cx);
-            });
-        }
+        Ok(_) => {}
         Err(error) => {
             warn!(%error, "could not open the spotlight window");
         }

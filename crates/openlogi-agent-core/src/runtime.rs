@@ -439,14 +439,14 @@ impl ActionExecutor {
                 }
                 return;
             }
-            // Browser navigation uses Safari's captured Accessibility target
-            // or, elsewhere, the platform shortcut (on macOS pressed as the
-            // frontmost app's menu item), not a native mouse click. Preserve
-            // the press-time target through queued dispatch. Every physical
-            // press fires exactly once: the shared `PressKey` dedup already
-            // collapses the OS-hook and HID++ copies of one press, so no
-            // time-based debounce is needed (and one would swallow deliberate
-            // fast repeats).
+            // Browser navigation aims at Safari's captured Accessibility
+            // target where one exists; everywhere else it lowers to the
+            // dedicated back/forward mouse buttons, which every browser binds
+            // natively — no chord to reinterpret. Preserve the press-time
+            // target through queued dispatch. Every physical press fires
+            // exactly once: the shared `PressKey` dedup already collapses the
+            // OS-hook and HID++ copies of one press, so no time-based debounce
+            // is needed (and one would swallow deliberate fast repeats).
             Action::BrowserBack | Action::BrowserForward => {
                 dispatch_browser_navigation(
                     action,
@@ -934,6 +934,8 @@ fn dispatch_browser_navigation(
             navigated
         }
         ActionDispatchTarget::Keyboard => {
+            // Not a keyboard any more: the fallback posts the dedicated
+            // back/forward buttons through the injector.
             keyboard();
             true
         }

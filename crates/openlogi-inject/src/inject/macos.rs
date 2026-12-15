@@ -56,11 +56,6 @@ mod hid_post;
 mod keyboard_layout;
 mod keycode;
 mod main_thread;
-#[expect(
-    unsafe_code,
-    reason = "Accessibility element creation and actions are unsafe FFI calls"
-)]
-mod menu_shortcut;
 mod scroll;
 /// Space switches — DockSwipe events, instant or a timed slide, or the user's
 /// Space shortcut for a slide — with read-only, per-display Space
@@ -89,10 +84,9 @@ mod virtual_keyboard;
 use app_services::symbol as app_services_symbol;
 pub(super) use browser::ax_browser_navigate;
 use dock::{app_expose, launchpad, mission_control, show_desktop};
-use keyboard_layout::{layout_key, layout_key_with};
+use keyboard_layout::layout_key;
 use keycode::hid_usage_to_macos;
 pub(super) use keycode::pressed_usage;
-use menu_shortcut::{MenuPress, MenuShortcut};
 use scroll::dispatch_scroll;
 pub(super) use scroll::{post_phased_scroll, post_scroll, post_smooth_scroll};
 pub(super) use spaces::{natural_scrolling, set_desktop_switch};
@@ -118,9 +112,6 @@ pub(super) fn execute(action: &Action) {
         // MiddleClick). A button left on its own native click never reaches
         // this — the hook passes it straight through to the OS.
         Effect::Click(button) => dispatch_click(button),
-        Effect::Shortcut(shortcut) if MENU_SHORTCUTS.contains(&shortcut) => {
-            press_menu_shortcut(&combo(shortcut));
-        }
         Effect::Shortcut(shortcut) => press_combo(&combo(shortcut)),
         Effect::Key(combo) | Effect::HeldKey(combo) => press_combo(combo),
         Effect::Scroll { dx, dy } => dispatch_scroll(dx, dy),
@@ -142,7 +133,8 @@ pub(super) fn execute(action: &Action) {
 }
 
 /// Synthesise a click for `button` at the cursor location. Extra buttons
-/// post the real button4/5 the OS treats as back/forward.
+/// post the real button4/5 the OS treats as back/forward, which is also how
+/// browser history navigation reaches an app that binds no chord for it.
 fn dispatch_click(button: MouseButton) {
     match button {
         MouseButton::Left => post_click(CGMouseButton::Left),
@@ -153,123 +145,6 @@ fn dispatch_click(button: MouseButton) {
         MouseButton::Back => post_other_button(3),
         MouseButton::Forward => post_other_button(4),
     }
-}
-
-/// Shortcuts pressed as the frontmost app's menu item, so AppKit's remapping
-/// of a shortcut the layout cannot reach finds them (see [`menu_shortcut`]).
-const MENU_SHORTCUTS: [Shortcut; 2] = [Shortcut::BrowserBack, Shortcut::BrowserForward];
-
-/// Install the probes [`menu_shortcut`] reads. Must run on the main thread
-/// before the run loop starts.
-pub(super) fn prepare_menu_shortcuts(mtm: objc2::MainThreadMarker) {
-    menu_shortcut::prepare(mtm, MENU_SHORTCUTS.map(combo));
-}
-
-/// Press `combo` as the frontmost app's menu item. Without one, press the
-/// keys the menus show it as under the current layout, as the user would.
-fn press_menu_shortcut(combo: &KeyCombo) {
-    let localized = menu_shortcut::localized(combo);
-    match menu_shortcut::press_menu_item(combo, localized.as_ref()) {
-        MenuPress::Pressed => {
-            tracing::debug!(
-                ?localized,
-                "shortcut pressed as the frontmost app's menu item"
-            );
-            return;
-        }
-        MenuPress::TargetChanged => {
-            tracing::debug!(
-                ?localized,
-                "frontmost app changed during the menu search — shortcut dropped"
-            );
-            return;
-        }
-        MenuPress::NotPressed => {}
-    }
-    let Some(shortcut) =
-        localized.filter(|shortcut| MenuShortcut::written(combo).as_ref() != Some(shortcut))
-    else {
-        // Outside the agent, or a layout that keeps the shortcut as written.
-        press_combo(combo);
-        return;
-    };
-    // The layout remaps the shortcut, so its written keys are another
-    // shortcut here: press the remapped one, or nothing.
-    let mut chars = shortcut.key.chars();
-    let key = chars.next().filter(|_| chars.next().is_none());
-    let remapped = key.and_then(|ch| layout_key(ch, shortcut.modifiers.command));
-    // A remapped character can sit behind a dead key the layout only
-    // reaches with a modifier (German types `[` as ⌥i); the bare-layer
-    // lookup above rejects dead keys, so ask with the remapped chord's
-    // own modifiers held before giving up on it.
-    let remapped = remapped.or_else(|| {
-        key.and_then(|ch| layout_key_with(ch, event_manager_modifiers(shortcut.modifiers)))
-    });
-    let Some(vk) = remapped.or_else(|| written_key(combo)) else {
-        tracing::debug!(
-            ?shortcut,
-            "no key types the remapped shortcut — nothing pressed"
-        );
-        return;
-    };
-    let flags = modifier_flags(shortcut.modifiers);
-    tracing::debug!(
-        ?shortcut,
-        vk,
-        flags = format!("{:?}", flags),
-        "no menu item shows the shortcut — pressing its remapped keys"
-    );
-    post_key(vk, flags);
-}
-
-/// The chord's written key — the US ANSI position of its character — as the
-/// last resort when the layout reaches the remapped character through no
-/// plain key. This is what Logi Options+ posts: the physical key where the
-/// written character sits, under the remapped chord's modifiers.
-fn written_key(combo: &KeyCombo) -> Option<u16> {
-    let usage = combo.key();
-    // The written key's own HID usage is its macOS position key — the
-    // physical key the written character sits on, which is what Logi
-    // Options+ posts. A character the usage table never moves keeps its
-    // layout lookup.
-    hid_usage_to_macos(usage.code())
-        .or_else(|| {
-            usage
-                .ascii_char()
-                .and_then(|ch| layout_key(ch, combo.has_command() || combo.has_super()))
-        })
-        .or_else(|| key_for(usage, combo.has_command() || combo.has_super()))
-}
-
-/// The remapped chord's non-Command modifiers as classic Event Manager
-/// bits, the form `UCKeyTranslate`'s modifier state takes.
-fn event_manager_modifiers(modifiers: menu_shortcut::Modifiers) -> u32 {
-    let mut bits = 0u32;
-    if modifiers.shift {
-        bits |= keyboard_layout::MOD_SHIFT;
-    }
-    if modifiers.option {
-        bits |= keyboard_layout::MOD_OPTION;
-    }
-    if modifiers.control {
-        bits |= keyboard_layout::MOD_CONTROL;
-    }
-    bits
-}
-
-fn modifier_flags(modifiers: menu_shortcut::Modifiers) -> CGEventFlags {
-    let mut flags = CGEventFlags::CGEventFlagNull;
-    for (held, flag) in [
-        (modifiers.command, CGEventFlags::CGEventFlagCommand),
-        (modifiers.shift, CGEventFlags::CGEventFlagShift),
-        (modifiers.option, CGEventFlags::CGEventFlagAlternate),
-        (modifiers.control, CGEventFlags::CGEventFlagControl),
-    ] {
-        if held {
-            flags |= flag;
-        }
-    }
-    flags
 }
 
 /// The macOS chord for each named [`Shortcut`].
@@ -287,10 +162,6 @@ fn combo(shortcut: Shortcut) -> KeyCombo {
         Shortcut::SelectAll => "Cmd+A",
         Shortcut::Find => "Cmd+F",
         Shortcut::Save => "Cmd+S",
-        // The agent bypasses this shortcut table for captured Safari targets,
-        // using ax_navigate_browser instead. Direct execution uses shortcuts.
-        Shortcut::BrowserBack => "Cmd+[",
-        Shortcut::BrowserForward => "Cmd+]",
         Shortcut::NewTab => "Cmd+T",
         Shortcut::CloseTab => "Cmd+W",
         Shortcut::ReopenTab => "Cmd+Shift+T",

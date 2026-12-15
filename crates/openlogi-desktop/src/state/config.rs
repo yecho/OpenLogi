@@ -86,6 +86,12 @@ impl ConfigState {
         !matches!(self.persistence, ConfigPersistence::ReadOnly(_))
     }
 
+    /// Read access to the live config revision.
+    #[must_use]
+    pub fn current(&self) -> &Config {
+        &self.current
+    }
+
     /// Scope an uncommitted edit to this rollback boundary. Runtime callers
     /// must follow it with the appropriate `AppState` persistence path; startup
     /// migration and tests are the only intentional in-memory-only callers.

@@ -183,7 +183,20 @@ fn pointer_route(
 
 /// Whether `action` acts on the focused window: keystrokes, workflows, and
 /// App Exposé.
+///
+/// This is about *aiming*, not about the mechanism the injector uses. Browser
+/// history reads as focus-bound here even though it now synthesizes the
+/// dedicated mouse buttons: a press captured over a surface the pointer has
+/// since left must still not navigate whatever the pointer reached.
 fn needs_focus(action: &Action) -> bool {
+    // Browser history reads as focus-bound even though its mechanism is now a
+    // mouse-button press: a press captured over a surface the pointer has
+    // since left must still not navigate whatever the pointer reached. The
+    // `MouseBack`/`MouseForward` spelling stays mechanism-only, so it does
+    // not gain this.
+    if matches!(action, Action::BrowserBack | Action::BrowserForward) {
+        return true;
+    }
     match action.effect() {
         Effect::Shortcut(_)
         | Effect::Key(_)

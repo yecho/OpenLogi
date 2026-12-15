@@ -35,11 +35,11 @@ pub enum Action {
     MiddleClick,
     /// Mouse "back" side button (extra button 4). Synthesizes the real mouse
     /// button event, which browsers and most apps interpret as "navigate back"
-    /// natively — unlike [`Action::BrowserBack`], which sends ⌘[ and is ignored
-    /// by many apps.
+    /// natively. The same mechanism [`Action::BrowserBack`] now uses.
     MouseBack,
     /// Mouse "forward" side button (extra button 5). Native counterpart to
-    /// [`Action::MouseBack`]; see [`Action::BrowserForward`] for the ⌘] form.
+    /// [`Action::MouseBack`], and the same mechanism
+    /// [`Action::BrowserForward`] now uses.
     MouseForward,
 
     // ── Editing ──────────────────────────────────────────────────────────────
@@ -66,9 +66,13 @@ pub enum Action {
     Save,
 
     // ── Browser / Navigation ──────────────────────────────────────────────────
-    /// Navigate backward in browser history.
+    /// Navigate backward in browser history, by pressing the mouse's dedicated
+    /// back button. Not a keyboard shortcut: the chord equivalents (⌘[ on
+    /// macOS, Alt+Left on Linux) are unbound in many apps, while the extra
+    /// mouse buttons are understood natively.
     BrowserBack,
-    /// Navigate forward in browser history.
+    /// Navigate forward in browser history. The forward counterpart to
+    /// [`Action::BrowserBack`]; see it for why this is a button, not a chord.
     BrowserForward,
     /// Open a new tab (⌘T / Ctrl+T).
     NewTab,

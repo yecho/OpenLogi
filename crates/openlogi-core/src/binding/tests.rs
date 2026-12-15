@@ -783,6 +783,30 @@ fn power_user_and_device_side_actions_lower_to_the_expected_bucket() {
 }
 
 #[test]
+fn browser_history_is_a_button_press_never_a_chord() {
+    // The dedicated extra buttons are what browsers and most apps bind, so
+    // history navigation lowers to the same mechanism as the buttons named
+    // after them. A `Shortcut` here would regress to ⌘[ / Alt+Left, which the
+    // apps without that binding silently ignore.
+    for (action, button) in [
+        (Action::BrowserBack, MouseButton::Back),
+        (Action::BrowserForward, MouseButton::Forward),
+    ] {
+        assert_eq!(action.effect(), Effect::Click(button), "{action:?}");
+        assert!(
+            !matches!(action.effect(), Effect::Shortcut(_)),
+            "{action:?} must not lower to a chord"
+        );
+    }
+    // The intent-named buttons stay exactly as mechanism-only as they were.
+    assert_eq!(Action::MouseBack.effect(), Effect::Click(MouseButton::Back));
+    assert_eq!(
+        Action::MouseForward.effect(),
+        Effect::Click(MouseButton::Forward)
+    );
+}
+
+#[test]
 fn scroll_actions_lower_to_unit_direction() {
     assert_eq!(Action::ScrollUp.effect(), Effect::Scroll { dx: 0, dy: 1 });
     assert_eq!(

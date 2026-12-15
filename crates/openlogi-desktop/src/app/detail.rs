@@ -109,6 +109,7 @@ pub(super) struct DetailPanels<'a> {
     pub camera_controls: &'a gpui::Entity<CameraControlsPanel>,
     pub light_panel: &'a gpui::Entity<LightPanel>,
     pub audio_panel: &'a gpui::Entity<AudioPanel>,
+    pub spotlight_panel: &'a gpui::Entity<crate::features::spotlight::SpotlightPanel>,
 }
 
 /// The device-detail workspace below the identity bar: stable navigation rail
@@ -149,6 +150,7 @@ pub(super) fn detail_content(
         }
         DetailTab::Light => light_tab(panels.light_panel, cx).into_any_element(),
         DetailTab::Audio => audio_tab(panels.audio_panel).into_any_element(),
+        DetailTab::Spotlight => spotlight_tab(panels.spotlight_panel).into_any_element(),
         DetailTab::Device => device_tab(panels.disable_keys_panel, cx).into_any_element(),
     };
     let navigation = detail_navigation(tabs, active, cx);
@@ -262,6 +264,7 @@ fn detail_tab_icon(tab: DetailTab) -> &'static str {
         DetailTab::Lighting | DetailTab::Light => "action-icons/palette.svg",
         DetailTab::Camera => "action-icons/camera.svg",
         DetailTab::Audio => AUDIO_ICON,
+        DetailTab::Spotlight => "action-icons/monitor.svg",
         DetailTab::Device => "action-icons/settings.svg",
     }
 }
@@ -928,6 +931,19 @@ fn light_tab(
                         light_panel.clone().into_any_element(),
                     )),
             ),
+    )
+}
+
+/// Spotlight tab: global spotlight appearance settings.
+fn spotlight_tab(panel: &gpui::Entity<crate::features::spotlight::SpotlightPanel>) -> impl IntoElement {
+    tab_body(
+        DetailTab::Spotlight,
+        ContentWidth::Small,
+        PanelCard::new(
+            SharedString::default(),
+            Icon::new(IconName::Settings),
+            panel.clone().into_any_element(),
+        ),
     )
 }
 

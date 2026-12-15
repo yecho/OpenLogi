@@ -1,14 +1,14 @@
 //! Spotlight configuration: static defaults and runtime-adjustable parameters
-//! for the circular screen highlight feature.
+//! for the square screen highlight feature.
 
 use nutype::nutype;
 use serde::{Deserialize, Serialize};
 
-/// Minimum clear-circle radius in pixels.
+/// Minimum half-width of the clear square in pixels.
 const RADIUS_MIN: u32 = 40;
-/// Maximum clear-circle radius in pixels.
+/// Maximum half-width of the clear square in pixels.
 const RADIUS_MAX: u32 = 2000;
-/// Default clear-circle radius in pixels.
+/// Default half-width of the clear square in pixels.
 const RADIUS_DEFAULT: u32 = 200;
 
 /// Dim-strength multiplier (0.0 = no dim, 1.0 = opaque black). The floor is
@@ -18,7 +18,7 @@ const DIM_STRENGTH_MIN: f32 = 0.25;
 const DIM_STRENGTH_MAX: f32 = 1.0;
 const DIM_STRENGTH_DEFAULT: f32 = 0.75;
 
-/// Clear-circle radius in pixels, clamped to a safe range.
+/// Half-width of the clear square in pixels, clamped to a safe range.
 #[nutype(
     const_fn,
     validate(greater_or_equal = RADIUS_MIN, less_or_equal = RADIUS_MAX),
@@ -40,23 +40,23 @@ const DIM_STRENGTH_DEFAULT: f32 = 0.75;
 pub struct RadiusPx(u32);
 
 impl RadiusPx {
-    /// Lowest selectable radius.
+    /// Lowest selectable half-width.
     pub const MIN: Self = match Self::try_new(RADIUS_MIN) {
         Ok(value) => value,
         Err(_) => panic!("valid minimum radius"),
     };
-    /// Highest selectable radius.
+    /// Highest selectable half-width.
     pub const MAX: Self = match Self::try_new(RADIUS_MAX) {
         Ok(value) => value,
         Err(_) => panic!("valid maximum radius"),
     };
-    /// Out-of-the-box radius.
+    /// Out-of-the-box half-width.
     pub const DEFAULT: Self = match Self::try_new(RADIUS_DEFAULT) {
         Ok(value) => value,
         Err(_) => panic!("valid default radius"),
     };
 
-    /// Clamp an integer into the valid range.
+    /// Clamp an integer into the valid range for the half-width.
     #[must_use]
     pub fn from_clamped(value: u32) -> Self {
         let clamped = value.clamp(RADIUS_MIN, RADIUS_MAX);
@@ -141,7 +141,7 @@ pub struct SpotlightConfig {
     /// How dark the non-spotlit area is. `DimStrength::MIN..=1.0`; the floor
     /// keeps the dimmed area (and so edit mode) visibly distinct from "off".
     pub dim_strength: DimStrength,
-    /// Radius of the clear circle, in pixels.
+    /// Half-width of the clear square, in pixels.
     pub radius_px: RadiusPx,
 }
 

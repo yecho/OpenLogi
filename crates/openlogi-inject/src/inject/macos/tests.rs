@@ -28,7 +28,6 @@ fn hid_usages_map_to_macos_virtual_keys() {
 fn combo_table_pins_representative_shortcuts() {
     assert_eq!(combo(Shortcut::Copy).rendered_label(), "Cmd+C");
     assert_eq!(combo(Shortcut::Redo).rendered_label(), "Cmd+Shift+Z");
-    assert_eq!(combo(Shortcut::BrowserBack).rendered_label(), "Cmd+[");
     assert_eq!(combo(Shortcut::NextTab).rendered_label(), "Ctrl+Tab");
     // hid_usage_to_macos must actually resolve every table entry, or a
     // `Shortcut` silently no-ops instead of pressing anything (see
