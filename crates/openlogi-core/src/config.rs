@@ -191,6 +191,12 @@ pub struct Config {
     /// one decision every display makes the same way.
     #[serde(default, skip_serializing_if = "SpotlightConfig::is_default")]
     pub spotlight: SpotlightConfig,
+    /// Shell command to run after a successful Easy-Switch channel switch.
+    /// The command receives the channel number (1-based) as its first argument,
+    /// enabling integration with QMK/VIA keyboards or other multi-device setups.
+    /// Example: `"/path/to/script.sh {}"` where `{}` is replaced by the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easy_switch_script: Option<String>,
 }
 
 impl Default for Config {
@@ -205,6 +211,7 @@ impl Default for Config {
             keyboard: KeyboardConfig::default(),
             apps: AppAliases::default(),
             spotlight: SpotlightConfig::default(),
+            easy_switch_script: None,
         }
     }
 }
