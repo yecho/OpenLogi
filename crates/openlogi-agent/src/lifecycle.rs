@@ -359,6 +359,9 @@ impl Armed {
                             .await
                             .turn_keypad_page(device_key.as_deref(), turn);
                     }
+                    ActionRequest::SwitchEasySwitchChannel { device_key, channel } => {
+                        running.switch_easy_switch_channel(&device_key, channel).await;
+                    }
                 },
                 Some(config) = running.spotlight_commits.recv() => {
                     running.persist_spotlight(config).await;
@@ -658,6 +661,64 @@ impl Running {
         // maps, and the controller seeds the next session from the saved values.
         self.orchestrator.lock().await.reload_config(config.clone());
         self.spotlight.adopt_config(config.spotlight);
+    }
+
+    /// Switch the pressing device to an Easy-Switch channel.
+    async fn switch_easy_switch_channel(&self, device_key: &Option<String>, channel: u8) {
+        let route = {
+            let orchestrator = self.orchestrator.lock().await;
+            orchestrator.find_device_route(device_key.as_deref())
+        };
+        let Some(route) = route else {
+            debug!(device_key = ?device_key, "Easy-Switch channel switch without a device — ignored");
+            return;
+        };
+
+        info!(%route, channel, "Easy-Switch channel switch requested");
+        let result = self
+            .shared
+            .device(&route)
+            .run(
+                openlogi_hid::HidppOperation::ChangeHost,
+                |c| async move {
+                    let changed = openlogi_hid::switch_host_on(&c, channel).await?;
+                    info!(changed, "Easy-Switch channel switched");
+                    Ok(())
+                },
+            )
+            .await;
+
+        match result {
+            Ok(()) => {
+                // Run the configured script after a successful switch.
+                if let Some(script_template) = &self.orchestrator.lock().await.config().easy_switch_script {
+                    // Replace {} with the 1-based channel number.
+                    let script = script_template.replace("{}", &(channel + 1).to_string());
+                    info!(%script, "Running Easy-Switch script");
+                    std::thread::spawn(move || {
+                        let mut command = std::process::Command::new("/bin/sh");
+                        command.args(["-c", &script]);
+                        match command.output() {
+                            Ok(output) => {
+                                if !output.status.success() {
+                                    warn!(
+                                        status = %output.status,
+                                        stderr = %String::from_utf8_lossy(&output.stderr),
+                                        "Easy-Switch script failed"
+                                    );
+                                }
+                            }
+                            Err(error) => {
+                                warn!(%error, "Failed to spawn Easy-Switch script");
+                            }
+                        }
+                    });
+                }
+            }
+            Err(error) => {
+                warn!(%route, channel, %error, "Easy-Switch channel switch failed");
+            }
+        }
     }
 
     /// Fold one Accessibility-grant change into the hook, then publish the

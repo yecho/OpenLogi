@@ -1067,6 +1067,22 @@ impl Orchestrator {
         self.publish_device_runtime();
     }
 
+    /// Switch the device identified by `device_key` to Easy-Switch channel `channel`.
+    /// The channel is 0-indexed. Returns the device route if found.
+    pub fn find_device_route(&self, device_key: Option<&str>) -> Option<DeviceRoute> {
+        let key = device_key?;
+        self.devices
+            .iter()
+            .find(|dev| dev.config_key == key && dev.online)
+            .and_then(|dev| dev.route.clone())
+    }
+
+    /// Read-only access to the current config.
+    #[must_use]
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
     /// Rewrite every shared map from the current config + selected device.
     fn rebuild(&self) {
         let key = self.current_key();

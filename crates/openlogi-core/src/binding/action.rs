@@ -243,6 +243,14 @@ pub enum Action {
     /// Logi Options+' circle highlight does. The agent owns the session; the
     /// overlay renders it. Appended — variant order is wire format.
     ToggleSpotlight,
+    /// Switch the device to Easy-Switch channel 1 (0-indexed).
+    /// The agent sends HID++ `setCurrentHost` to the device. Appended — variant
+    /// order is wire format.
+    SwitchToChannel1,
+    /// Switch the device to Easy-Switch channel 2.
+    SwitchToChannel2,
+    /// Switch the device to Easy-Switch channel 3.
+    SwitchToChannel3,
 }
 
 /// Which of a held chord's keys stay down for the lifetime of the press.
@@ -345,6 +353,9 @@ macro_rules! for_each_unit_action {
             PreviousKeypadPage "Previous Keypad Page" "actions.previous_keypad_page" System PreviousTab,
             NextKeypadPage "Next Keypad Page" "actions.next_keypad_page" System NextTab,
             ToggleSpotlight "Toggle Spotlight" "actions.toggle_spotlight" System Monitor,
+            SwitchToChannel1 "Channel 1" "actions.channel_1" System Monitor,
+            SwitchToChannel2 "Channel 2" "actions.channel_2" System Monitor,
+            SwitchToChannel3 "Channel 3" "actions.channel_3" System Monitor,
             // Media
             PlayPause "Play / Pause" "actions.play_pause" Media Play,
             NextTrack "Next Track" "actions.next_track" Media NextTrack,
@@ -441,8 +452,10 @@ macro_rules! derive_action_core {
             pub fn category(&self) -> Category {
                 match self {
                     $( Action::$variant => Category::$category, )*
-                    // CustomShortcut is assigned to Editing so it doesn't need a
-                    // separate arm (it's not in the picker catalog).
+                    // Payload-carrying variants
+                    Action::SetDpiPreset(_) => Category::Dpi,
+                    Action::OpenApplication(_) => Category::System,
+                    // Power-user actions default to Editing
                     Action::CustomShortcut(_)
                     | Action::TypeText(_)
                     | Action::RunAppleScript(_)
@@ -450,8 +463,6 @@ macro_rules! derive_action_core {
                     | Action::Workflow(_)
                     | Action::HoldShortcut(_)
                     | Action::TapKeyHoldingModifiers(_) => Category::Editing,
-                    Action::SetDpiPreset(_) => Category::Dpi,
-                    Action::OpenApplication(_) => Category::System,
                 }
             }
 

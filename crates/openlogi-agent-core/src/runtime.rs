@@ -81,6 +81,13 @@ pub enum ActionRequest {
         /// Which way.
         turn: PageTurn,
     },
+    /// Switch the pressing device to an Easy-Switch channel.
+    SwitchEasySwitchChannel {
+        /// The pressing device.
+        device_key: Option<String>,
+        /// Zero-based channel index.
+        channel: u8,
+    },
 }
 
 /// Application identity captured with a physical press and retained through
@@ -201,6 +208,18 @@ fn agent_request(action: &Action, device_key: Option<&str>) -> Option<ActionRequ
         Action::NextKeypadPage => Some(ActionRequest::TurnKeypadPage {
             device_key,
             turn: PageTurn::Next,
+        }),
+        Action::SwitchToChannel1 => Some(ActionRequest::SwitchEasySwitchChannel {
+            device_key,
+            channel: 0,
+        }),
+        Action::SwitchToChannel2 => Some(ActionRequest::SwitchEasySwitchChannel {
+            device_key,
+            channel: 1,
+        }),
+        Action::SwitchToChannel3 => Some(ActionRequest::SwitchEasySwitchChannel {
+            device_key,
+            channel: 2,
         }),
         _ => None,
     }

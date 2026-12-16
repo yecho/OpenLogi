@@ -283,7 +283,10 @@ impl Action {
             | Action::PreviousKeypadPage
             | Action::NextKeypadPage
             | Action::OpenApplication(_)
-            | Action::ToggleSpotlight => Effect::AgentSide,
+            | Action::ToggleSpotlight
+            | Action::SwitchToChannel1
+            | Action::SwitchToChannel2
+            | Action::SwitchToChannel3 => Effect::AgentSide,
 
             Action::ScrollUp => Effect::Scroll { dx: 0, dy: 1 },
             Action::ScrollDown => Effect::Scroll { dx: 0, dy: -1 },

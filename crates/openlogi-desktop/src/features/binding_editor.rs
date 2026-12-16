@@ -106,6 +106,7 @@ pub(crate) fn action_icon_path(action: &Action) -> &'static str {
         | Action::SetDpiPreset(_)
         | Action::TogglePrecisionMode
         | Action::DpiShift => "action-icons/gauge.svg",
+        Action::SwitchToChannel1 | Action::SwitchToChannel2 | Action::SwitchToChannel3 => "action-icons/monitor.svg",
         Action::ToggleSmartShift => "action-icons/refresh-cw.svg",
         Action::ScrollUp | Action::NextDpiPreset => "action-icons/chevrons-up.svg",
         Action::ScrollDown | Action::PreviousDpiPreset => "action-icons/chevrons-down.svg",
@@ -430,6 +431,28 @@ mod tests {
             actions.contains(&Action::ToggleSpotlight),
             "Toggle Spotlight is missing from the binding picker's catalog"
         );
+    }
+
+    #[test]
+    fn action_catalog_includes_easy_switch_channels() {
+        let actions = grouped_catalog()
+            .into_iter()
+            .flat_map(|(_, actions)| actions)
+            .collect::<Vec<_>>();
+        for (i, action) in [
+            Action::SwitchToChannel1,
+            Action::SwitchToChannel2,
+            Action::SwitchToChannel3,
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(
+                actions.contains(action),
+                "SwitchToChannel{} is missing from the binding picker's catalog",
+                i + 1
+            );
+        }
     }
 
     #[test]
